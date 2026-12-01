@@ -128,6 +128,9 @@ find "$projects" -type d -name .git -prune \
 find "$projects" -type d -name .git -prune \
     -exec chmod 644 "{}/config" \; 2>/dev/null || true
 add_group_acl "$projects"
+# The group ACL would otherwise let the agent rewrite the hooks path.
+find "$projects" -type f -path '*/.git/config' -exec chmod -N {} \; 2>/dev/null || true
+find "$projects" -type f -path '*/.git/config' -exec chmod 644 {} \; 2>/dev/null || true
 say "gave $group write on $projects, and kept it out of .git/hooks"
 
 install -d -m 2770 -o "$owner" -g "$group" "$cache"
