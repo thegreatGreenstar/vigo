@@ -21,15 +21,18 @@ KNOWN_KEYS = {
     "token",
     "tokenFile",
     "tokenCommand",
+    "tokenFd",
     "appID",
     "owner",
     "device",
     "password",
     "passwordFile",
     "passwordCommand",
+    "passwordFd",
     "peerPassword",
     "peerPasswordFile",
     "peerPasswordCommand",
+    "peerPasswordFd",
     "install",
     "requests",
     "stateChannel",
@@ -42,10 +45,11 @@ KNOWN_KEYS = {
     "editEvery",
     "peerPort",
     "peerHost",
+    "upgrade",
 }
 
 KNOWN_DEVICE_KEYS = {"name", "url", "directory", "password", "passwordFile",
-                     "passwordCommand", "peer"}
+                     "passwordCommand", "passwordFd", "peer"}
 
 
 class ConfigError(Exception):
@@ -111,6 +115,7 @@ class Config:
     state_channel: str = ""
     install: str = "both"
     requests: bool = True
+    upgrade: bool = True
     model: Model = field(default_factory=lambda: Model("opencode-go", "deepseek-v4.1-flash"))
     guests: Guests = field(default_factory=Guests)
     activity_window: int = 1800
@@ -221,6 +226,32 @@ def _from_command(command: str, where: str) -> str:
     return text
 
 
+def _from_fd(fd: int, where: str) -> str:
+    """A secret read from an inherited descriptor, then closed.
+
+    A native launcher opens the secret in an unlinked file and passes the
+    descriptor.  There is no path left to read, so another process of the same
+    user cannot hardlink it.  The descriptor is taken exactly once.
+    """
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            text = handle.read().strip()
+    except OSError as error:
+        raise ConfigError(f"{where}: descriptor {fd} cannot be read ({error.strerror})") from error
+    if not text:
+        raise ConfigError(f"{where}: descriptor {fd} is empty")
+    return text
+
+
+def _fd(raw: dict, key: str, where: str) -> int:
+    value = raw[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{where}: {key!r} is {value!r}, not a descriptor number")
+    if value < 3:
+        raise ConfigError(f"{where}: {key!r} is {value}, and descriptors 0 to 2 are taken")
+    return value
+
+
 def _secret(raw: dict, key: str, where: str, base: Path | None = None) -> str:
     """A secret, given plainly, read from a file, or asked of a command.
 
@@ -234,6 +265,7 @@ def _secret(raw: dict, key: str, where: str, base: Path | None = None) -> str:
                                         f"{where}: {key}", base),
         f"{key}Command": lambda: _from_command(_str(raw, key + "Command", where),
                                                f"{where}: {key}"),
+        f"{key}Fd": lambda: _from_fd(_fd(raw, key + "Fd", where), f"{where}: {key}"),
     }
     given = [name for name in names if name in raw]
     if len(given) > 1:
@@ -263,6 +295,17 @@ def _web_url(value: str, what: str) -> str:
     if "@" in netloc:
         raise ConfigError(f"{what} carries a user or a password; use the password key")
     return value
+
+
+def secret(raw: dict, key: str, where: str = "the file",
+           base: Path | None = None) -> str:
+    """A secret, resolved by a launcher that runs outside the sandbox.
+
+    The native launcher uses this to run a `tokenCommand` (a Keychain lookup,
+    for example) where the sandboxed daemon cannot, and then passes the value
+    on a descriptor as `tokenFd`.
+    """
+    return _secret(raw, key, where, base)
 
 
 def _device(entry: object, index: int, fallback_password: str, base: Path | None) -> Device:
@@ -359,7 +402,9 @@ def parse(raw: object, base: Path | None = None) -> Config:
 
     token = _secret(raw, "token", "the file", base)
     if not token:
-        raise ConfigError("the file needs 'token' (or 'tokenFile', or 'tokenCommand')")
+        raise ConfigError(
+            "the file needs 'token' (or 'tokenFile', 'tokenCommand', 'tokenFd')"
+        )
     app_id = _snowflake(raw, "appID", "the file")
     owner = _snowflake(raw, "owner", "the file") if "owner" in raw else ""
     password = _secret(raw, "password", "the file", base)
@@ -413,6 +458,7 @@ def parse(raw: object, base: Path | None = None) -> Config:
         state_channel=state_channel,
         install=_install(raw),
         requests=_flag(raw, "requests", "the file", True),
+        upgrade=_flag(raw, "upgrade", "the file", True),
         model=_model(raw.get("model")),
         guests=_guests(raw.get("guests")),
         activity_window=_whole(raw, "activityWindow", "the file", 0, 86400, 1800),

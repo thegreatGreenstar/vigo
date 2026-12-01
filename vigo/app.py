@@ -36,6 +36,7 @@ REQUESTS_MAX = 20  # access requests waiting for the owner at once
 REQUEST_BUTTON = "rq:ask"
 GOAL_WORDS = ("pause", "resume", "clear")  # `/vigo goal` control, not objectives
 PEER_BUILT = 5.0   # seconds a peer's commit time is trusted before it is read again
+PAUSED = "vigo is paused. `vigo resume` starts it again."
 
 
 def describe_prompt(prompt: str) -> str:
@@ -873,8 +874,8 @@ class App:
             said = OpenCode(device.url, device.password).generate_text(
                 describe_prompt(prompt), model=self.config.model.as_ref(), timeout=8.0,
             )
-        except OpenCodeError as error:
-            log.info(f"ack: the device did not describe it ({error.message})")
+        except OpenCodeError:
+            log.info("ack: the device did not describe it")
             return ""
         phrase = " ".join(str(said or "").split()).strip("\"'` ")
         phrase = phrase.rstrip(".").strip()
@@ -1583,6 +1584,10 @@ class App:
         answered = self.state.answer_for(reference)
         if answered is None or str(answered.get("channel") or "") != channel_id:
             return  # not a message this daemon posted here
+        if self.state.is_paused():
+            log.info("reply: paused, so the question is not queued")
+            self._post(channel_id, PAUSED)
+            return
         # The reply is the next turn of a conversation, and a conversation is
         # one session on one device.  Asking the router again would send it to
         # whichever device the person last used, where there is no such
@@ -2051,6 +2056,10 @@ class App:
                 log.info(f"ask: the guest's plan share refuses this question ({verdict.reason})")
                 self._say(token, guest_refused(verdict.reason))
                 return
+        if self.state.is_paused():
+            log.info("ask: paused, so the question is not queued")
+            self._say(token, PAUSED)
+            return
         title = f"Discord #{channel_name}" if channel_name else "Discord DM"
         # An approved person's answer is private whatever the option says: the
         # device holds the owner's files, and nothing about them belongs in a
@@ -2488,6 +2497,10 @@ class App:
 
     def _upgrade(self, options: dict, token: str) -> None:
         """Pull one daemon, or every one behind this build, and restart it."""
+        if not self.config.upgrade:
+            self._say(token, "Updates are disabled on this install. "
+                             "Run `sudo vigo upgrade` on the machine.")
+            return
         wanted = str(options.get("device") or "").strip()
         if wanted and wanted not in self.config.devices:
             self._say(token, f"No device is called `{wanted}`.")
@@ -3225,7 +3238,10 @@ class App:
                            queue=self.queue_snapshot,
                            channel=self.channel_state,
                            guests=self.busy_guests,
-                           suspend=self._suspend_runs).start()
+                           suspend=self._suspend_runs,
+                           set_paused=self.state.set_paused,
+                           is_paused=self.state.is_paused,
+                           upgrade=self.config.upgrade).start()
             except OSError as error:  # the tailnet is not up, or the port is taken
                 log.error(f"peer: not listening ({error})")
         gateway = Gateway(url, self.config.token, INTENTS, self.on_event,

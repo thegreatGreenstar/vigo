@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The daemon, as _vigo_daemon, from boot.  A LaunchDaemon with UserName needs
+  no login session and no sudo, so there is no privilege path to reach it.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.vigo.bot</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/libexec/vigo/run.sh</string>
+        <string>daemon</string>
+    </array>
+    <key>UserName</key>
+    <string>_vigo_daemon</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>/Users/_vigo_daemon</string>
+        <key>TMPDIR</key>
+        <string>/Users/_vigo_daemon/tmp</string>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <!-- 63 decimal is 077: new files belong to the service alone. -->
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>Nice</key>
+    <integer>5</integer>
+    <key>HardResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>4096</integer>
+        <key>NumberOfProcesses</key>
+        <integer>512</integer>
+    </dict>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/Vigo/vigo.err</string>
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/Vigo/vigo.out</string>
+</dict>
+</plist>

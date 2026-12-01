@@ -12,8 +12,11 @@ from .discord_api import Discord, DiscordError
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vigo", description=__doc__)
-    parser.add_argument("command", nargs="?", default="run", choices=["run", "dm"],
-                        help="run the bot (default), or dm the owner a message")
+    parser.add_argument(
+        "command", nargs="?", default="run",
+        choices=["run", "dm", "on", "off", "pause", "resume", "status", "upgrade", "watch"],
+        help="run the bot (default), dm the owner, or control the installed job",
+    )
     parser.add_argument("words", nargs="*", help="the message, for `dm`; stdin is read when empty")
     parser.add_argument("--config", type=Path, default=None, help="the settings file")
     parser.add_argument("--check", action="store_true", help="read the settings and stop")
@@ -23,6 +26,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--invite", action="store_true",
                         help="print the user install link and the portal checklist, then stop")
     parser.add_argument("--log", default="info", choices=["quiet", "error", "info", "debug"])
+    parser.add_argument("--interval", type=float, default=3.0,
+                        help="seconds between game checks, for `watch`")
+    parser.add_argument("--clear", type=float, default=25.0,
+                        help="seconds the screen must stay clear before `watch` resumes")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="for `watch`: say what it sees, and change nothing")
+    parser.add_argument("--once", action="store_true",
+                        help="for `watch`: check once, print, and stop")
     parser.add_argument("--version", action="version", version=f"vigo {__version__}")
     args = parser.parse_args(argv)
     log.level(args.log)
@@ -32,6 +43,20 @@ def main(argv: list[str] | None = None) -> int:
     except configuration.ConfigError as error:
         log.error(str(error))
         return 2
+
+    if args.command in ("on", "off", "pause", "resume", "status", "upgrade"):
+        from . import control
+
+        return control.command(args.command, settings)
+
+    if args.command == "watch":
+        from . import watch
+
+        if args.once:
+            active, why = watch.signal()
+            print(f"{'game' if active else 'clear'}: {why}")
+            return 0
+        return watch.watch(settings, args.interval, args.clear, dry=args.dry_run)
 
     if args.command == "dm":
         resolved = _resolve_owner(settings)

@@ -85,6 +85,12 @@ class PeerClient:
     def update(self) -> dict:
         return self._call("POST", "/vigo/update")
 
+    def pause(self) -> dict:
+        return self._call("POST", "/vigo/pause")
+
+    def resume(self) -> dict:
+        return self._call("POST", "/vigo/resume")
+
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -124,7 +130,8 @@ class _Handler(BaseHTTPRequestHandler):
                              "built": self.server.built,
                              "status": self.server.status(),
                              "queue": self.server.queue(),
-                             "guests": self.server.guests()})
+                             "guests": self.server.guests(),
+                             "paused": bool(self.server.is_paused())})
             return
         if parsed.path == "/vigo/channel":
             channel = (parse_qs(parsed.query).get("channel") or [""])[0]
@@ -140,12 +147,23 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             self._send(401, {"error": "password"})
             return
-        if self.path.split("?")[0] != "/vigo/update":
-            self._send(404, {"error": "no route"})
+        route = urlsplit(self.path).path
+        if route == "/vigo/update":
+            if not self.server.upgrade:
+                self._send(200, {"ok": False,
+                                 "said": "updates are disabled; run sudo vigo upgrade"})
+                return
+            self._send(200, update_self(checkout=self.server.checkout,
+                                        restart=self.server.restart,
+                                        before_restart=self.server.suspend))
             return
-        self._send(200, update_self(checkout=self.server.checkout,
-                                    restart=self.server.restart,
-                                    before_restart=self.server.suspend))
+        if route == "/vigo/pause":
+            self._send(200, {"paused": self.server.set_paused(True)})
+            return
+        if route == "/vigo/resume":
+            self._send(200, {"paused": self.server.set_paused(False)})
+            return
+        self._send(404, {"error": "no route"})
 
 
 def _run(command: list[str], cwd: Path, timeout: float = 120.0) -> tuple[int, str]:
@@ -243,6 +261,10 @@ def _supervisor(checkout: Path, container: bool | None = None) -> list[str] | No
     process ends.  `container` is None for the real check; a test gives a value.
     """
     here = checkout.resolve()
+    if os.environ.get("VIGO_SUPERVISOR", "").strip() == "exit":
+        # The native launcher ends the process and launchd starts it again, so
+        # the sandbox never needs launchctl in its exec list.
+        return EXIT_SELF
     in_container = _in_container() if container is None else container
     if in_container:
         return EXIT_SELF
@@ -320,7 +342,10 @@ class PeerServer:
                  queue: Callable[[], list] | None = None,
                  channel: Callable[[str], dict] | None = None,
                  guests: Callable[[], list[str]] | None = None,
-                 suspend: Callable[[], None] | None = None) -> None:
+                 suspend: Callable[[], None] | None = None,
+                 set_paused: Callable[[bool], bool] | None = None,
+                 is_paused: Callable[[], bool] | None = None,
+                 upgrade: bool = True) -> None:
         self.server = ThreadingHTTPServer((host, port), _Handler)
         self.server.device = device  # type: ignore[attr-defined]
         self.server.password = password  # type: ignore[attr-defined]
@@ -347,6 +372,11 @@ class PeerServer:
         # process down.  The other daemon asks for the update, so the record is
         # made here, by the daemon that owns the runs.
         self.server.suspend = suspend or (lambda: None)  # type: ignore[attr-defined]
+        # `vigo pause` and `vigo resume`, on this machine or from the other
+        # one.  A daemon with no state answers False and accepts nothing.
+        self.server.set_paused = set_paused or (lambda value: bool(value))  # type: ignore[attr-defined]
+        self.server.is_paused = is_paused or (lambda: False)  # type: ignore[attr-defined]
+        self.server.upgrade = upgrade  # type: ignore[attr-defined]
         # A short poll: `shutdown()` waits for the loop to notice, and half a
         # second per server is half a second per test.
         self.thread = threading.Thread(

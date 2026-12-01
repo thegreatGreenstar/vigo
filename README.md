@@ -491,6 +491,167 @@ password and nothing runs before your Keychain is unlocked.
 Both restart themselves after a crash, which matters at login: the container binds the tailnet address, so it exits
 until Tailscale is up, and systemd simply tries again.
 
+### Running natively with two service users on macOS 27 or later
+
+`deploy/native/` runs the daemon and the agent as two role accounts, with no VM,
+no container and no sandbox API. The boundary is POSIX permissions, launchd and
+a pf anchor.
+
+```sh
+sudo deploy/native/setup-users.sh --apply --move-projects
+sudo deploy/native/install.sh
+sudo deploy/native/share-data.sh
+sudo deploy/native/selftest.sh
+```
+
+Projects live at `/Users/Shared/vigo/projects`, mode 2770, owned by you with
+group `vigoagent`. `--move-projects` moves `~/Projects` there and leaves a
+symlink, so your tools keep the old path. `install.sh` rewrites this device's
+`directory` to the real path, so the daemon and agent never traverse your home.
+Build caches live at `/Users/Shared/vigo/cache` and are group-writable.
+`share-data.sh` copies the Switch keys and clones the ScarletNX data. The game
+files are read-only, and the game dirs, cache, config, save, trash and state are
+writable so the app can deploy and log.
+
+- `_vigo_daemon` is a role account (UID 495) and owns the daemon, its checkout,
+  its settings, its state and its token. Its home is 0700. It has no SSH key and
+  its checkout is read-only, so it cannot change its own code or reach the forge.
+- `_vigo_agent` is a role account (UID 496) and owns the agent's OpenCode home.
+  It has group write on `/Users/Shared/vigo/projects` and the cache root. It has
+  no search on your home. It reads the shared key and data copies through
+  `~/.switch` and `~/Library/Application Support/scarletnx`, and cannot write
+  them.
+- Neither can read your login Keychain or start a job as you. The daemon's token
+  is a 0600 file in its home, not a Keychain item.
+- `install.sh` fills both homes, copies the daemon's checkout, rewrites its
+  settings to files it owns, and loads both LaunchDaemons. It does not copy your
+  model auth or gh token unless `VIGO_SEED_AGENT=1` is set. `selftest.sh` proves
+  the boundary as each user, with canaries and real egress probes.
+
+Both jobs are LaunchDaemons with `UserName`, so they start at boot, need no
+login session, and there is no sudo rule and no privilege path to either. `vigo
+status` reads them without root. `vigo on` and `vigo off` ask sudo for the
+launchd call, because the system domain is root's.
+
+**Why not App Sandbox.** The agent must read and write the shared project root,
+and App Sandbox cannot reach an arbitrary directory without either a temporary-exception
+entitlement, which is a compatibility path rather than a supported one, or a
+user-consent bookmark that a headless service user cannot create. The maintained
+free boundary for this shape is the uid.
+
+**Updates.** The daemon cannot update itself. `sudo vigo upgrade` pulls with a
+key only root can read, verifies the new commit against
+`~/.config/git/allowed_signers` (installed as
+`/usr/local/etc/vigo/allowed_signers`), disables hooks and fsmonitor for the
+pull, cleans the tree, puts the write bits back off, and restarts the job. A
+failed verification or a failed restart rolls back to the previous commit. The
+updater refuses when no allowed signers file exists. The `/vigo upgrade`
+command in Discord refuses on this install and names the local command.
+
+**Egress.** Vigo installs no pf ruleset. macOS turns iCloud Private Relay off
+when any custom pf ruleset exists, even one rule or an empty anchor, so a pf
+ceiling cannot coexist with relay. The uid boundary is the containment. The
+agent can reach any host on any port, and the daemon can reach Discord, the
+local OpenCode and the peer. Enforced egress is future work through a
+Network Extension, which needs an Apple entitlement and a signed system
+extension. `unpf.sh` removes an old pf experiment and restores the stock
+ruleset.
+
+**Limits.** Each job gets `HardResourceLimits` (files and processes),
+`ProcessType=Background` and `Nice`. The daemon keeps `Umask 077`. The agent uses
+`Umask 002` so files it creates in the shared root and caches stay group-readable
+and group-writable. The agent also gets `LowPriorityIO` and a private `TMPDIR`,
+so a build yields I/O to whatever is in front of you. Those bound resources, not
+files or network. The logs in `/Library/Logs/Vigo` are 0600 root and append-only
+once installed.
+
+**Keys.** Each service generates its own ed25519 key, and `install.sh` prints the
+public half for you to add to VIGO-VI. Set `VIGO_REUSE_CONTAINER_KEY=1` to reuse
+the old container key instead. The agent's gh token is read from
+`~/.config/vigo/agent-gh-token` and its model auth from
+`~/.config/vigo/agent-auth.json`. Without those, the agent starts without them.
+`VIGO_SEED_AGENT=1` copies the owner's once, with a warning, for a one-machine
+trial.
+
+`share-data.sh` copies `prod.keys` and `title.keys` from `~/.switch` and clones
+`~/Library/Application Support/scarletnx` into `/Users/Shared/vigo/switch` and
+`/Users/Shared/vigo/scarletnx`. The keys are 0640 and read-only. The data is a
+clone: the game files are read-only, and the game dirs, cache, config, save,
+trash and state are group-writable. The agent can read the keys, so a
+prompt injection or a malicious dependency can exfiltrate them over 443. Keep
+them out of the repository, the log and Discord. The redaction engine that will
+screen key material is not in this change.
+
+The uid boundary is DAC, not a sandbox. Root crosses it in one call, SIP is what
+protects the OS, and the agent can read world-readable files outside your home
+and the shared key and data copies. It cannot read your home, because it has no
+search ACL. The agent can also write project code and build scripts that you may
+run. `.git/hooks` is kept out of its write set and
+existing repositories point `core.hooksPath` at an empty root-owned directory,
+but a project you run is still a project you chose to trust. There is no egress
+filter, and the agent can read the shared key copy, so a prompt injection can
+exfiltrate it over 443. Keep the keys out of the repository, the log and Discord.
+Do not call this a sandbox or claim it stops a determined local attacker.
+
+**Moving from the container.**
+
+```sh
+launchctl bootout gui/$(id -u)/dev.vigo.container 2>/dev/null
+launchctl bootout gui/$(id -u)/dev.vigo.host-runner 2>/dev/null
+mv ~/Library/LaunchAgents/dev.vigo.container.plist ~/Library/LaunchAgents/dev.vigo.container.plist.off
+mv ~/Library/LaunchAgents/dev.vigo.host-runner.plist ~/Library/LaunchAgents/dev.vigo.host-runner.plist.off
+mv ~/.config/vigo/vigo.json ~/.config/vigo/vigo.container.json
+cp ~/.config/vigo/vigo.host.json ~/.config/vigo/vigo.json
+sudo deploy/native/setup-users.sh --apply --move-projects
+sudo deploy/native/install.sh
+sudo deploy/native/share-data.sh
+sudo deploy/native/selftest.sh
+```
+
+### Controlling it
+
+One command runs the whole thing, the daemon and its agent, however they are installed:
+
+```sh
+vigo on       # start both jobs
+vigo off      # stop both
+vigo pause    # refuse new questions, let the running one finish, hold the agent to 35%
+vigo resume   # accept questions again, give the agent 65% back
+vigo status   # the backend, each job and its CPU, and whether it is paused
+vigo upgrade  # pull the daemon's code with the root-only key, then restart it
+vigo watch    # pause while a game owns the screen, and resume when it lets go
+```
+
+`vigo --help` lists them. On macOS the jobs are `dev.vigo.bot` and
+`dev.vigo.agent` on a native install, or `dev.vigo.container` in the container.
+On Linux they are the systemd units.
+
+`pause` is the one to run before a game. A question already running finishes and
+its answer is posted. A new question gets one short refusal. The flag lives in
+the daemon's state file and in `/Users/Shared/vigo/paused`, which the agent's uid
+can read, so the CPU ceiling drops without a second channel.
+
+The 65% and 35% are shares of the whole machine, so 65 on ten cores is 6.5
+cores. macOS has no per-process CPU quota. `vigo/cap.py` samples the agent's
+process tree and stops it for the rest of a quarter-second window when it has
+used more than its share, which is a duty cycle and can overshoot one window.
+`ProcessType=Background` and `Nice` make the scheduler yield as well.
+
+`vigo watch` polls every 3 seconds and pauses on the first sign of a full-screen
+game, then waits 25 seconds of clear screen before it resumes, so an alt-tab
+does not flap it. macOS has no public Game Mode API, so the sign is the
+display-sleep assertion in `pmset -g assertions`, minus a short list of apps that
+are not games and minus anything inside the agent's own process tree, because
+the agent may start an emulator itself. `vigo watch --once` prints what it sees,
+and `--dry-run` keeps watching without changing anything. A full-screen video
+can still trigger it. On Linux it asks GameMode first and falls back to
+systemd's idle inhibitors.
+
+**GPU** has no OS-level cap on macOS: Metal, `taskpolicy` and App Sandbox do not
+limit it. A GPU-heavy emulator is bounded by its own frame and resolution
+settings, and by not running two at once. `pause` stops new work but lets the
+running one finish, so a run already on the GPU keeps it until it ends.
+
 ### Running in a rootless pod
 
 `deploy/container/` runs two rootless containers in one pod: one network namespace, two file-system

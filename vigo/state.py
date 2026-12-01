@@ -33,7 +33,8 @@ class State:
         self.path = Path(path or (default_dir() / "state.json"))
         self.lock = threading.Lock()
         self.data: dict = {"sessions": {}, "tickets": {}, "forms": {}, "answers": {},
-                           "channels": {}, "suspended": {}, "requests": {}}
+                           "channels": {}, "suspended": {}, "requests": {},
+                           "paused": False}
         self._load()
 
     def _load(self) -> None:
@@ -51,6 +52,7 @@ class State:
                 self.data.setdefault("channels", {})
                 self.data.setdefault("suspended", {})
                 self.data.setdefault("requests", {})
+                self.data.setdefault("paused", False)
                 self._migrate_sessions()
         except (OSError, json.JSONDecodeError) as error:
             broken = self.path.with_suffix(".bad")
@@ -89,6 +91,17 @@ class State:
             os.fsync(handle.fileno())
         os.chmod(temp, 0o600)
         os.replace(temp, self.path)
+
+    def is_paused(self) -> bool:
+        """Whether new questions are refused.  Work already running goes on."""
+        with self.lock:
+            return bool(self.data.get("paused"))
+
+    def set_paused(self, paused: bool) -> bool:
+        with self.lock:
+            self.data["paused"] = bool(paused)
+        self._write()
+        return bool(paused)
 
     # -- channels and sessions -------------------------------------------
 

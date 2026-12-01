@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The agent, as _vigo_agent, from boot.  Its primary group is vigoagent, which
+  is the group on ~/Projects.  No login session and no sudo.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.vigo.agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/libexec/vigo/run.sh</string>
+        <string>agent</string>
+    </array>
+    <key>UserName</key>
+    <string>_vigo_agent</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>/Users/_vigo_agent</string>
+        <key>TMPDIR</key>
+        <string>/Users/_vigo_agent/tmp</string>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>CCACHE_DIR</key>
+        <string>/Users/Shared/vigo/cache/ccache</string>
+        <key>SCCACHE_DIR</key>
+        <string>/Users/Shared/vigo/cache/sccache</string>
+        <key>PIP_CACHE_DIR</key>
+        <string>/Users/Shared/vigo/cache/pip</string>
+        <key>npm_config_cache</key>
+        <string>/Users/Shared/vigo/cache/npm</string>
+        <key>XDG_CACHE_HOME</key>
+        <string>/Users/Shared/vigo/cache/xdg</string>
+        <key>VIGO_SWITCH_KEYS</key>
+        <string>/Users/Shared/vigo/switch</string>
+        <key>VIGO_SCARLETNX_DATA</key>
+        <string>/Users/Shared/vigo/scarletnx</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <!-- 2 decimal is 002: shared projects and caches keep group write. -->
+    <key>Umask</key>
+    <integer>2</integer>
+    <key>Nice</key>
+    <integer>10</integer>
+    <key>LowPriorityIO</key>
+    <true/>
+    <key>HardResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>8192</integer>
+        <key>NumberOfProcesses</key>
+        <integer>3072</integer>
+    </dict>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/Vigo/agent.err</string>
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/Vigo/agent.out</string>
+</dict>
+</plist>
