@@ -145,10 +145,21 @@ data["passwordFile"] = f"{secrets}/password"
 if __import__("os").path.exists(f"{secrets}/peer-password"):
     data["peerPasswordFile"] = f"{secrets}/peer-password"
 for index, device in enumerate(data.get("devices", [])):
-    if any(k in device for k in ("passwordCommand", "passwordFile")):
+    if "passwordFile" in device:
+        path = device.pop("passwordFile")
+        if not os.path.isabs(path):
+            path = os.path.join(os.path.dirname(source), path)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                device["password"] = handle.read().strip()
+        except OSError as error:
+            raise SystemExit(
+                f"vigo: devices[{index}] password file {path}: {error.strerror}"
+            )
+    if "passwordCommand" in device:
         raise SystemExit(
-            f"vigo: devices[{index}] uses a password command or file; "
-            "a native install needs a plain password for each peer"
+            f"vigo: devices[{index}] uses a password command; "
+            "a native install needs a password file or a plain password"
         )
 data["upgrade"] = False
 with open(target, "w", encoding="utf-8") as handle:
