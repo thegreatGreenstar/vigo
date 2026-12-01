@@ -159,6 +159,25 @@ if [ -f "$owner_home/.config/gh/hosts.yml" ]; then
         "$owner_home/.config/gh/hosts.yml" "$agent_home/.config/gh/hosts.yml"
     say "agent gh credential seeded from the owner; a separate token is better"
 fi
+install -d -m 700 -o "$agent_user" -g staff "$agent_home/.ssh"
+install -m 644 -o "$agent_user" -g staff "$here/known_hosts" "$agent_home/.ssh/known_hosts"
+if [ -f "$owner_home/.ssh/vigo_container_ed25519" ]; then
+    install -m 600 -o "$agent_user" -g staff \
+        "$owner_home/.ssh/vigo_container_ed25519" "$agent_home/.ssh/vigo_ed25519"
+    cat > "$agent_home/.ssh/config" <<SSH
+Host github.com github-read github-write
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/vigo_ed25519
+    IdentitiesOnly yes
+    UserKnownHostsFile ~/.ssh/known_hosts
+    StrictHostKeyChecking yes
+    BatchMode yes
+SSH
+    chown "$agent_user":staff "$agent_home/.ssh/config"
+    chmod 600 "$agent_home/.ssh/config"
+    say "agent git key seeded from the container key; a separate key is better"
+fi
 say "agent home filled (bind $bind)"
 
 # --- the jobs ---------------------------------------------------------------
