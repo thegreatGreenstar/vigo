@@ -127,6 +127,19 @@ denied "cannot write the owner's home" as_agent "echo x > $owner_home/.vigo-self
 denied "cannot read the owner's Keychain" as_agent \
     "test \"\$(/usr/bin/security find-generic-password -s vigo-token -w 2>/dev/null | wc -c)\" -gt 0"
 
+icd=/opt/homebrew/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json
+if [ -r "$icd" ]; then
+    allowed "reads the KosmicKrisp ICD" as_agent "cat $icd"
+    driver=$("$python" -c \
+        'import json,sys; print(json.load(open(sys.argv[1]))["ICD"]["library_path"])' \
+        "$icd" 2>/dev/null || true)
+    if [ -n "$driver" ]; then
+        allowed "reads the KosmicKrisp driver" as_agent "test -r '$driver'"
+    fi
+else
+    printf 'note: no system KosmicKrisp ICD\n'
+fi
+
 if [ "$(readlink "$owner_home/Projects" 2>/dev/null || true)" = "$projects" ]; then
     ok "~/Projects points at the shared root"
 else
