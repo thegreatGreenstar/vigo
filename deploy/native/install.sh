@@ -45,6 +45,7 @@ fi
 
 install -d -m 755 "$apps"
 install -m 755 "$here/run.sh" "$apps/run.sh"
+install -m 755 "$here/upgrade.sh" "$apps/upgrade.sh"
 install -m 755 "$here/secrets.py" "$apps/secrets.py"
 install -m 755 "$here/selftest.sh" "$apps/selftest.sh"
 install -m 644 "$here/known_hosts" "$apps/known_hosts"
@@ -60,28 +61,31 @@ say "installed the wrappers in $apps"
 install -d -m 700 -o "$daemon_user" -g staff "$daemon_home/vigo"
 cp -R "$owner_checkout/." "$daemon_home/vigo/"
 chown -R "$daemon_user":staff "$daemon_home/vigo"
+chmod -R a-w "$daemon_home/vigo"
 install -d -m 700 -o "$daemon_user" -g staff \
-    "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/.ssh" \
-    "$daemon_home/tmp"
+    "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/tmp"
 
-if [ "${VIGO_REUSE_CONTAINER_KEY:-0}" = 1 ] \
-        && [ -f "$owner_home/.ssh/vigo_container_ed25519" ]; then
-    install -m 600 -o "$daemon_user" -g staff \
-        "$owner_home/.ssh/vigo_container_ed25519" "$daemon_home/.ssh/vigo_ed25519"
-    [ -f "$owner_home/.ssh/vigo_container_ed25519.pub" ] && install -m 644 \
-        -o "$daemon_user" -g staff "$owner_home/.ssh/vigo_container_ed25519.pub" \
-        "$daemon_home/.ssh/vigo_ed25519.pub"
-    say "daemon key: reused the container key"
-else
-    if [ ! -f "$daemon_home/.ssh/vigo_ed25519" ]; then
-        /usr/bin/sudo -u "$daemon_user" /usr/bin/ssh-keygen -q -t ed25519 -N "" \
-            -C "vigo-daemon@$(hostname)" -f "$daemon_home/.ssh/vigo_ed25519"
-    fi
-    chown "$daemon_user":staff "$daemon_home/.ssh/vigo_ed25519"*
-    chmod 600 "$daemon_home/.ssh/vigo_ed25519"
-    say "daemon public key, add it to VIGO-VI:"
-    cat "$daemon_home/.ssh/vigo_ed25519.pub"
+# The daemon does not update itself, so it has no key and no writable code.
+install -d -m 755 -o root -g wheel /usr/local/etc/vigo
+if [ ! -f /usr/local/etc/vigo/update_key ]; then
+    /usr/bin/ssh-keygen -q -t ed25519 -N "" -C "vigo-updater@$(hostname)" \
+        -f /usr/local/etc/vigo/update_key
 fi
+chmod 600 /usr/local/etc/vigo/update_key
+install -m 644 "$here/known_hosts" /usr/local/etc/vigo/known_hosts
+cat > /usr/local/etc/vigo/ssh_config <<SSH
+Host github.com github-read github-write
+    HostName github.com
+    User git
+    IdentityFile /usr/local/etc/vigo/update_key
+    IdentitiesOnly yes
+    UserKnownHostsFile /usr/local/etc/vigo/known_hosts
+    StrictHostKeyChecking yes
+    BatchMode yes
+SSH
+chmod 600 /usr/local/etc/vigo/ssh_config
+say "updater public key, add it read-only to VIGO-VI:"
+cat /usr/local/etc/vigo/update_key.pub
 
 tmp=$owner_home/.local/state/vigo/.native.$$
 rm -rf "$tmp"
@@ -120,6 +124,7 @@ for index, device in enumerate(data.get("devices", [])):
             f"vigo: devices[{index}] uses a password command or file; "
             "a native install needs a plain password for each peer"
         )
+data["upgrade"] = False
 with open(target, "w", encoding="utf-8") as handle:
     json.dump(data, handle, indent=2)
 PY

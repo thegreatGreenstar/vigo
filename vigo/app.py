@@ -2497,6 +2497,10 @@ class App:
 
     def _upgrade(self, options: dict, token: str) -> None:
         """Pull one daemon, or every one behind this build, and restart it."""
+        if not self.config.upgrade:
+            self._say(token, "Updates are disabled on this install. "
+                             "Run `sudo vigo upgrade` on the machine.")
+            return
         wanted = str(options.get("device") or "").strip()
         if wanted and wanted not in self.config.devices:
             self._say(token, f"No device is called `{wanted}`.")
@@ -3236,7 +3240,8 @@ class App:
                            guests=self.busy_guests,
                            suspend=self._suspend_runs,
                            set_paused=self.state.set_paused,
-                           is_paused=self.state.is_paused).start()
+                           is_paused=self.state.is_paused,
+                           upgrade=self.config.upgrade).start()
             except OSError as error:  # the tailnet is not up, or the port is taken
                 log.error(f"peer: not listening ({error})")
         gateway = Gateway(url, self.config.token, INTENTS, self.on_event,

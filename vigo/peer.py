@@ -149,6 +149,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
         route = urlsplit(self.path).path
         if route == "/vigo/update":
+            if not self.server.upgrade:
+                self._send(200, {"ok": False,
+                                 "said": "updates are disabled; run sudo vigo upgrade"})
+                return
             self._send(200, update_self(checkout=self.server.checkout,
                                         restart=self.server.restart,
                                         before_restart=self.server.suspend))
@@ -340,7 +344,8 @@ class PeerServer:
                  guests: Callable[[], list[str]] | None = None,
                  suspend: Callable[[], None] | None = None,
                  set_paused: Callable[[bool], bool] | None = None,
-                 is_paused: Callable[[], bool] | None = None) -> None:
+                 is_paused: Callable[[], bool] | None = None,
+                 upgrade: bool = True) -> None:
         self.server = ThreadingHTTPServer((host, port), _Handler)
         self.server.device = device  # type: ignore[attr-defined]
         self.server.password = password  # type: ignore[attr-defined]
@@ -371,6 +376,7 @@ class PeerServer:
         # one.  A daemon with no state answers False and accepts nothing.
         self.server.set_paused = set_paused or (lambda value: bool(value))  # type: ignore[attr-defined]
         self.server.is_paused = is_paused or (lambda: False)  # type: ignore[attr-defined]
+        self.server.upgrade = upgrade  # type: ignore[attr-defined]
         # A short poll: `shutdown()` waits for the loop to notice, and half a
         # second per server is half a second per test.
         self.thread = threading.Thread(

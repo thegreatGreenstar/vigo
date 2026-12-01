@@ -14,7 +14,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vigo", description=__doc__)
     parser.add_argument(
         "command", nargs="?", default="run",
-        choices=["run", "dm", "on", "off", "pause", "resume", "status", "watch"],
+        choices=["run", "dm", "on", "off", "pause", "resume", "status", "upgrade", "watch"],
         help="run the bot (default), dm the owner, or control the installed job",
     )
     parser.add_argument("words", nargs="*", help="the message, for `dm`; stdin is read when empty")
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error(str(error))
         return 2
 
-    if args.command in ("on", "off", "pause", "resume", "status"):
+    if args.command in ("on", "off", "pause", "resume", "status", "upgrade"):
         from . import control
 
         return control.command(args.command, settings)

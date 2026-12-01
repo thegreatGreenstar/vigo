@@ -45,6 +45,7 @@ KNOWN_KEYS = {
     "editEvery",
     "peerPort",
     "peerHost",
+    "upgrade",
 }
 
 KNOWN_DEVICE_KEYS = {"name", "url", "directory", "password", "passwordFile",
@@ -114,6 +115,7 @@ class Config:
     state_channel: str = ""
     install: str = "both"
     requests: bool = True
+    upgrade: bool = True
     model: Model = field(default_factory=lambda: Model("opencode-go", "deepseek-v4.1-flash"))
     guests: Guests = field(default_factory=Guests)
     activity_window: int = 1800
@@ -456,6 +458,7 @@ def parse(raw: object, base: Path | None = None) -> Config:
         state_channel=state_channel,
         install=_install(raw),
         requests=_flag(raw, "requests", "the file", True),
+        upgrade=_flag(raw, "upgrade", "the file", True),
         model=_model(raw.get("model")),
         guests=_guests(raw.get("guests")),
         activity_window=_whole(raw, "activityWindow", "the file", 0, 86400, 1800),

@@ -503,8 +503,9 @@ sudo deploy/native/install.sh
 sudo deploy/native/selftest.sh
 ```
 
-- `_vigo_daemon` owns the daemon, its checkout, its settings, its state, its
-  token and its SSH key. Its home is 0700.
+- `_vigo_daemon` owns the daemon, its checkout, its settings, its state and its
+  token. Its home is 0700. It has no SSH key and its checkout is read-only, so it
+  cannot change its own code or reach the forge.
 - `_vigo_agent` owns the agent's OpenCode home and has group write on
   `~/Projects`. Your home stays 0700 to it, with search only, so it can reach
   Projects and the shared OpenCode install.
@@ -524,6 +525,11 @@ Sandbox cannot reach an arbitrary directory without either a temporary-exception
 entitlement, which is a compatibility path rather than a supported one, or a
 user-consent bookmark that a headless service user cannot create. The maintained
 free boundary for this shape is the uid.
+
+**Updates.** The daemon cannot update itself. `sudo vigo upgrade` pulls its
+checkout with a key only root can read, puts the write bits back off, and
+restarts the job. The `/vigo upgrade` command in Discord refuses on this install
+and names the local command.
 
 **Egress.** A pf anchor matches the socket owner. The agent may reach TCP 22 and
 443 and DNS, and the daemon adds the local OpenCode ports 4096 and 4098. `install.sh`
@@ -571,6 +577,7 @@ vigo off      # stop both
 vigo pause    # refuse new questions, let the running one finish, hold the agent to 35%
 vigo resume   # accept questions again, give the agent 65% back
 vigo status   # the backend, each job and its CPU, and whether it is paused
+vigo upgrade  # pull the daemon's code with the root-only key, then restart it
 vigo watch    # pause while a game owns the screen, and resume when it lets go
 ```
 

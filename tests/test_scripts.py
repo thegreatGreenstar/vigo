@@ -14,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 SCRIPTS = HERE / "deploy" / "native"
-NAMES = ("run.sh", "install.sh", "setup-users.sh", "selftest.sh", "pf.sh")
+NAMES = ("run.sh", "install.sh", "setup-users.sh", "selftest.sh", "upgrade.sh", "pf.sh")
 SH = shutil.which("sh")
 
 

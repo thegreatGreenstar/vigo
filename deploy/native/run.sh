@@ -54,20 +54,6 @@ daemon)
         ;;
     esac
 
-    mkdir -p "$home/.ssh"
-    chmod 700 "$home/.ssh"
-    cp "$apps/known_hosts" "$home/.ssh/known_hosts"
-    cat > "$home/.ssh/config" <<EOF
-Host github.com github-read github-write
-    HostName github.com
-    User git
-    IdentityFile $home/.ssh/vigo_ed25519
-    IdentitiesOnly yes
-    UserKnownHostsFile $home/.ssh/known_hosts
-    StrictHostKeyChecking yes
-    BatchMode yes
-EOF
-
     "$python" "$apps/cap.py" --pid $$ --percent 5 --paused-percent 5 \
         --state "$state/state.json" --interval 1.0 &
     cap_pid=$!
@@ -78,7 +64,6 @@ EOF
     export XDG_STATE_HOME=$state_root
     export GIT_CONFIG_GLOBAL=/dev/null
     export GIT_CONFIG_SYSTEM=/dev/null
-    export GIT_SSH_COMMAND="/usr/bin/ssh -F $home/.ssh/config"
     export PYTHONPATH=$checkout
     export PYTHONDONTWRITEBYTECODE=1
 

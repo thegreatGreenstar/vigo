@@ -275,6 +275,16 @@ def status(settings: configuration.Config, home: Path | None = None) -> int:
     return 0
 
 
+def upgrade() -> int:
+    """Run the root-only updater, which pulls the daemon's code and restarts it."""
+    script = Path("/usr/local/libexec/vigo/upgrade.sh")
+    if not script.exists():
+        log.error("upgrade: /usr/local/libexec/vigo/upgrade.sh is missing")
+        return 2
+    done = subprocess.run(["sudo", str(script)])
+    return done.returncode
+
+
 def command(name: str, settings: configuration.Config, home: Path | None = None) -> int:
     if name == "on":
         return on(settings, home)
@@ -286,5 +296,7 @@ def command(name: str, settings: configuration.Config, home: Path | None = None)
         return resume(settings)
     if name == "status":
         return status(settings, home)
+    if name == "upgrade":
+        return upgrade()
     log.error(f"unknown command {name!r}")
     return 2
