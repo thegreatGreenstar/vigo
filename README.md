@@ -491,11 +491,11 @@ password and nothing runs before your Keychain is unlocked.
 Both restart themselves after a crash, which matters at login: the container binds the tailnet address, so it exits
 until Tailscale is up, and systemd simply tries again.
 
-### Running natively with two service users on macOS
+### Running natively with two service users on macOS 27 or later
 
-`deploy/native/` runs the daemon and the agent as two service users, with no VM,
-no container and no sandbox API. The boundary is POSIX permissions and launchd,
-both shipped with macOS and covered by its security updates.
+`deploy/native/` runs the daemon and the agent as two role accounts, with no VM,
+no container and no sandbox API. The boundary is POSIX permissions, launchd and
+a pf anchor.
 
 ```sh
 sudo deploy/native/setup-users.sh --apply
@@ -503,17 +503,20 @@ sudo deploy/native/install.sh
 sudo deploy/native/selftest.sh
 ```
 
-- `_vigo_daemon` owns the daemon, its checkout, its settings, its state and its
-  token. Its home is 0700. It has no SSH key and its checkout is read-only, so it
-  cannot change its own code or reach the forge.
-- `_vigo_agent` owns the agent's OpenCode home and has group write on
-  `~/Projects`. Your home stays 0700 to it, with search only, so it can reach
-  Projects and the shared OpenCode install.
+- `_vigo_daemon` is a role account (UID 495) and owns the daemon, its checkout,
+  its settings, its state and its token. Its home is 0700. It has no SSH key and
+  its checkout is read-only, so it cannot change its own code or reach the forge.
+- `_vigo_agent` is a role account (UID 496) and owns the agent's OpenCode home.
+  It has group write on `~/Projects`. Your home is 0700 with a search ACL only,
+  so it can traverse to Projects and the shared OpenCode install. It cannot list
+  your home, but it can read a world-readable file at a path it knows. That is a
+  documented limit, not a deny-by-default policy.
 - Neither can read your login Keychain or start a job as you. The daemon's token
   is a 0600 file in its home, not a Keychain item.
 - `install.sh` fills both homes, copies the daemon's checkout, rewrites its
-  settings to files it owns, seeds the agent's OpenCode and gh credentials, and
-  loads both LaunchAgents. `selftest.sh` proves the boundary as each user.
+  settings to files it owns, and loads both LaunchDaemons. It does not copy your
+  model auth or gh token unless `VIGO_SEED_AGENT=1` is set. `selftest.sh` proves
+  the boundary as each user, with canaries and real egress probes.
 
 Both jobs are LaunchDaemons with `UserName`, so they start at boot, need no
 login session, and there is no sudo rule and no privilege path to either. `vigo
@@ -526,32 +529,48 @@ entitlement, which is a compatibility path rather than a supported one, or a
 user-consent bookmark that a headless service user cannot create. The maintained
 free boundary for this shape is the uid.
 
-**Updates.** The daemon cannot update itself. `sudo vigo upgrade` pulls its
-checkout with a key only root can read, puts the write bits back off, and
-restarts the job. The `/vigo upgrade` command in Discord refuses on this install
-and names the local command.
+**Updates.** The daemon cannot update itself. `sudo vigo upgrade` pulls with a
+key only root can read, verifies the new commit against
+`~/.config/git/allowed_signers` (installed as
+`/usr/local/etc/vigo/allowed_signers`), disables hooks and fsmonitor for the
+pull, cleans the tree, puts the write bits back off, and restarts the job. A
+failed verification or a failed restart rolls back to the previous commit. The
+updater refuses when no allowed signers file exists. The `/vigo upgrade`
+command in Discord refuses on this install and names the local command.
 
 **Egress.** A pf anchor matches the socket owner. The agent may reach TCP 22 and
-443 and DNS, and the daemon adds the local OpenCode ports 4096 and 4098. `install.sh`
-installs the anchor, appends the reference to `/etc/pf.conf` once (backup at
-`/etc/pf.conf.vigo-backup`), and loads `/Library/LaunchDaemons/com.vigo.pf.plist`
-to reload it at boot. pf is in-kernel, so the cost is a few comparisons per
-packet.
+443 and DNS. The daemon adds 22, 443, DNS, OpenCode on loopback 4096, and the
+peer on loopback or the tailnet 4098. Each service drops inbound outside those
+rules. `install.sh` installs the anchor, appends the reference to `/etc/pf.conf`
+once (backup at `/etc/pf.conf.vigo-backup`), and loads
+`/Library/LaunchDaemons/dev.vigo.pf.plist` at boot. The pf job writes a
+boot-scoped `/Users/Shared/vigo/pf-ready` only after `pfctl` reports a non-zero
+reference count, and both services refuse to start without it, so a disabled or
+unreferenced pf stops Vigo instead of leaving it open. This is a port ceiling,
+not a destination allowlist. The agent can still reach any host on 443, DNS is
+allowed to any resolver on 53, and ICMP is outside the per-user match.
 
 **Limits.** Each job gets `HardResourceLimits` (files and processes), `Umask 077`,
 `ProcessType=Background` and `Nice`. The agent also gets `LowPriorityIO` and a
-private `TMPDIR`, so a build yields I/O to whatever is in front of you. The logs
-in `/Library/Logs/Vigo` are append-only once installed.
+private `TMPDIR`, so a build yields I/O to whatever is in front of you. Those
+bound resources, not files or network. The logs in `/Library/Logs/Vigo` are 0600
+root and append-only once installed.
 
 **Keys.** Each service generates its own ed25519 key, and `install.sh` prints the
 public half for you to add to VIGO-VI. Set `VIGO_REUSE_CONTAINER_KEY=1` to reuse
 the old container key instead. The agent's gh token is read from
-`~/.config/vigo/agent-gh-token` when it exists, and its model auth from
-`~/.config/vigo/agent-auth.json`. Without those, the owner's are copied with a
-warning.
+`~/.config/vigo/agent-gh-token` and its model auth from
+`~/.config/vigo/agent-auth.json`. Without those, the agent starts without them.
+`VIGO_SEED_AGENT=1` copies the owner's once, with a warning, for a one-machine
+trial.
 
-The agent can still read world-readable system files. The uid is not a
-deny-by-default filesystem policy.
+The uid boundary is DAC, not a sandbox. Root crosses it in one call, SIP is what
+protects the OS, and the agent can still read world-readable files, including
+files in your home at a path it knows. The agent can also write project code and
+build scripts that you may run. `.git/hooks` is kept out of its write set and
+existing repositories point `core.hooksPath` at an empty root-owned directory,
+but a project you run is still a project you chose to trust. Do not call this a
+sandbox or claim it stops a determined local attacker.
 
 **Moving from the container.**
 
