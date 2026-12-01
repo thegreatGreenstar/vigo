@@ -16,6 +16,8 @@ owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
 projects=${VIGO_PROJECTS:-$owner_home/Projects}
 daemon_user=_vigo_daemon
 agent_user=_vigo_agent
+daemon_uid=495
+agent_uid=496
 group=vigoagent
 apps=/usr/local/libexec/vigo
 apply=0
@@ -33,10 +35,22 @@ say "agent:   $agent_user (/Users/$agent_user)"
 say "projects: $projects (group $group, write for the agent)"
 [ "$apply" -eq 1 ] || { say "dry run; add --apply"; exit 0; }
 
-for user in "$daemon_user" "$agent_user"; do
-    if ! id "$user" >/dev/null 2>&1; then
-        sysadminctl -addUser "$user" -fullName "Vigo ${user#_vigo_}" \
-            -shell /usr/bin/false -home "/Users/$user" -password -
+for pair in "daemon:$daemon_user:$daemon_uid" "agent:$agent_user:$agent_uid"; do
+    role=${pair%%:*}
+    rest=${pair#*:}
+    user=${rest%%:*}
+    uid=${rest##*:}
+    if id "$user" >/dev/null 2>&1; then
+        have_uid=$(dscl . -read "/Users/$user" UniqueID 2>/dev/null | awk '{print $2}')
+        have_shell=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{print $2}')
+        [ "$have_uid" = "$uid" ] \
+            || die "$user exists with UID ${have_uid:-none}, expected $uid; remove it and rerun"
+        [ "$have_shell" = "/usr/bin/false" ] \
+            || die "$user has shell ${have_shell:-none}, expected /usr/bin/false"
+        say "$user already exists as a role account"
+    else
+        sysadminctl -addUser "$user" -fullName "Vigo ${role}" -UID "$uid" \
+            -roleAccount -shell /usr/bin/false -home "/Users/$user"
     fi
     dscl . -create "/Users/$user" IsHidden 1
     mkdir -p "/Users/$user"
@@ -45,7 +59,9 @@ for user in "$daemon_user" "$agent_user"; do
 done
 
 dseditgroup -o create "$group" >/dev/null 2>&1 || true
-dseditgroup -o edit -a "$agent_user" -t user "$group"
+dseditgroup -o edit -a "$agent_user" -t user "$group" 2>/dev/null || true
+dscl . -read "/Groups/$group" GroupMembership 2>/dev/null | grep -qw "$agent_user" \
+    || die "$agent_user is not in $group"
 gid=$(dscl . -read "/Groups/$group" PrimaryGroupID | awk '{print $2}')
 dscl . -create "/Users/$agent_user" PrimaryGroupID "$gid"
 chown -R "$agent_user":"$group" "/Users/$agent_user"
