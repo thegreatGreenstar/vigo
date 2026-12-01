@@ -15,6 +15,7 @@ owner=${SUDO_USER:-$(stat -f '%Su' /dev/console)}
 owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
 shared=${VIGO_SHARED:-/Users/Shared/vigo}
 projects=${VIGO_PROJECTS:-$shared/projects}
+cache=${VIGO_CACHE:-$shared/cache}
 daemon_user=_vigo_daemon
 agent_user=_vigo_agent
 daemon_uid=495
@@ -26,6 +27,11 @@ move_projects=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'vigo: %s\n' "$*" >&2; exit 2; }
+
+add_group_acl() {
+    entry="group:$group allow read,write,execute,delete,append,readattr,writeattr,readextattr,writeextattr,file_inherit,directory_inherit"
+    chmod -R +a "$entry" "$1" || die "cannot add the $group ACL to $1"
+}
 
 for arg in "$@"; do
     case "$arg" in
@@ -119,11 +125,21 @@ find "$projects" -type d -name .git -prune \
     config core.hooksPath /usr/local/etc/vigo/empty-hooks \; 2>/dev/null || true
 find "$projects" -type d -name .git -prune \
     -exec chmod 644 "{}/config" \; 2>/dev/null || true
+add_group_acl "$projects"
 say "gave $group write on $projects, and kept it out of .git/hooks"
 
-chmod +a "$agent_user allow search" "$owner_home" 2>/dev/null \
-    || say "note: the agent's search ACL already exists"
-say "gave $agent_user search on $owner_home"
+install -d -m 2770 -o "$owner" -g "$group" "$cache"
+add_group_acl "$cache"
+for name in ccache sccache pip npm xdg; do
+    install -d -m 2770 -o "$owner" -g "$group" "$cache/$name"
+done
+say "shared caches: $cache (ccache, sccache, pip, npm, xdg)"
+
+chmod -a "$agent_user allow search" "$owner_home" 2>/dev/null || true
+if /bin/ls -le "$owner_home" 2>/dev/null | grep -q "$agent_user"; then
+    die "the agent still has an ACL on $owner_home; remove it before continuing"
+fi
+say "the agent has no ACL on $owner_home"
 
 mkdir -p /Users/Shared/vigo
 chmod 755 /Users/Shared/vigo

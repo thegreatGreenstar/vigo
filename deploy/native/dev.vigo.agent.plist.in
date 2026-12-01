@@ -22,6 +22,16 @@
         <string>/Users/_vigo_agent/tmp</string>
         <key>PATH</key>
         <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>CCACHE_DIR</key>
+        <string>/Users/Shared/vigo/cache/ccache</string>
+        <key>SCCACHE_DIR</key>
+        <string>/Users/Shared/vigo/cache/sccache</string>
+        <key>PIP_CACHE_DIR</key>
+        <string>/Users/Shared/vigo/cache/pip</string>
+        <key>npm_config_cache</key>
+        <string>/Users/Shared/vigo/cache/npm</string>
+        <key>XDG_CACHE_HOME</key>
+        <string>/Users/Shared/vigo/cache/xdg</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>
@@ -31,9 +41,9 @@
     <integer>10</integer>
     <key>ProcessType</key>
     <string>Background</string>
-    <!-- 63 decimal is 077: new files belong to the service alone. -->
+    <!-- 2 decimal is 002: shared projects and caches keep group write. -->
     <key>Umask</key>
-    <integer>63</integer>
+    <integer>2</integer>
     <key>Nice</key>
     <integer>10</integer>
     <key>LowPriorityIO</key>

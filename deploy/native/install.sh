@@ -31,6 +31,10 @@ die() { printf 'vigo: %s\n' "$*" >&2; exit 2; }
 for user in "$daemon_user" "$agent_user"; do
     id "$user" >/dev/null 2>&1 || die "run setup-users.sh --apply first ($user is missing)"
 done
+[ -d /Users/Shared/vigo/projects ] \
+    || die "/Users/Shared/vigo/projects is missing; run setup-users.sh --apply --move-projects"
+[ -d /Users/Shared/vigo/cache ] \
+    || die "/Users/Shared/vigo/cache is missing; run setup-users.sh --apply"
 [ -d "$owner_checkout" ] || die "$owner_checkout is missing"
 [ -f "$source_config" ] || die "$source_config is missing"
 [ -x "$python" ] || die "$python is missing"
