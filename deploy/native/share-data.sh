@@ -52,14 +52,22 @@ if [ -d "$data_src" ]; then
     fi
     rm -rf "$data_dst"
     mv "$tmp" "$data_dst"
-    chown -R "$owner":"$group" "$data_dst"
-    chmod -R g+rX,o-rwx "$data_dst"
-    chmod -R g-w "$data_dst"
+    chgrp "$group" "$data_dst"
+    chmod 750 "$data_dst"
+    if [ -d "$data_dst/recompiled" ]; then
+        chgrp "$group" "$data_dst/recompiled"
+        chmod 750 "$data_dst/recompiled"
+        for game in "$data_dst/recompiled"/*; do
+            [ -d "$game" ] || continue
+            chgrp "$group" "$game"
+            chmod 770 "$game"
+        done
+    fi
     if [ -d "$data_dst/state" ]; then
         chgrp -R "$group" "$data_dst/state"
         chmod -R g+rwX,o-rwx "$data_dst/state"
     fi
-    say "shared $data_dst (clone, state writable for the agent)"
+    say "shared $data_dst (clone, game dirs and state writable)"
 else
     say "note: $data_src is missing, so no ScarletNX data was copied"
 fi
