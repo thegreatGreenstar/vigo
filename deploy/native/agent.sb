@@ -1,0 +1,120 @@
+;; Vigo's agent, under Seatbelt.
+;;
+;;   HOME=<agent home> sandbox-exec -D AGENT_HOME=... -D PROJECTS=... \
+;;       -D OPENCODE_DIR=... -D TMPDIR=... -f agent.sb \
+;;       <opencode> serve --hostname 127.0.0.1 --port 4096
+;;
+;; This is a second OpenCode, with its own home, settings, auth and sessions.
+;; It sees ~/Projects and its own home, and nothing else under the user's.
+;; No Keychain, no ~/.ssh, no vigo settings, no launchd.  It may not write a
+;; git hook or a git config in a project, because both run later outside this
+;; profile: that is how the Cursor CLI was escaped ("Beltdown2").
+;;
+;; Bun walks the ancestors of the binary and the working directory up to "/",
+;; so those directories are readable by name.  Their contents are not.
+
+(version 1)
+(deny default)
+
+;; --- programs -------------------------------------------------------------
+(allow process-exec
+    (subpath "/opt/homebrew")
+    (subpath "/usr/bin")
+    (subpath "/bin")
+    (subpath "/usr/sbin")
+    (subpath "/Applications/Xcode.app")
+    (subpath (param "OPENCODE_DIR")))
+(deny process-exec
+    (literal "/usr/bin/security")
+    (literal "/usr/bin/osascript")
+    (literal "/usr/bin/open")
+    (literal "/bin/launchctl")
+    (literal "/usr/bin/launchctl")
+    (literal "/usr/bin/sudo")
+    (literal "/usr/bin/su")
+    (literal "/usr/bin/login")
+    (literal "/usr/bin/newgrp")
+    (literal "/usr/bin/top")
+    (literal "/bin/ps")
+    (literal "/usr/bin/crontab")
+    (literal "/usr/bin/at")
+    (literal "/usr/bin/atq")
+    (literal "/usr/bin/atrm")
+    (literal "/usr/bin/batch")
+    (literal "/usr/bin/quota")
+    (literal "/usr/sbin/traceroute")
+    (literal "/usr/sbin/traceroute6")
+    (literal "/usr/bin/lldb")
+    (literal "/usr/bin/sample")
+    (literal "/usr/bin/vmmap")
+    (literal "/usr/bin/dtrace")
+    (literal "/usr/bin/defaults")
+    (literal "/usr/bin/pmset")
+    (literal "/usr/bin/tccutil"))
+(allow process-fork)
+(allow signal (target self))
+(allow sysctl-read)
+(allow ipc-posix-shm)
+(allow user-preference-read)
+
+;; --- Mach -----------------------------------------------------------------
+;; The list a Bun server needs, measured on this machine.  No securityd, no
+;; SecurityServer: the agent cannot ask for a Keychain item.
+(allow mach-lookup
+    (global-name "com.apple.system.notification_center")
+    (global-name "com.apple.logd")
+    (global-name "com.apple.system.logger")
+    (global-name "com.apple.system.opendirectoryd.libinfo")
+    (global-name "com.apple.system.opendirectoryd.membership")
+    (global-name "com.apple.bsd.dirhelper")
+    (global-name "com.apple.coreservices.launchservicesd")
+    (global-name "com.apple.networkd")
+    (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+    (global-name "com.apple.SystemConfiguration.configd"))
+
+;; --- files ----------------------------------------------------------------
+(allow file-read-metadata)
+;; Bun's resolver opens every ancestor of its binary and working directory.
+;; Names only; the subtrees stay denied unless listed below.
+(allow file-read-data
+    (literal "/Users")
+    (literal (param "HOME_DIR"))
+    (literal (param "LOCAL_DIR"))
+    (literal (param "SHARE_DIR")))
+(allow file-read*
+    (literal "/")
+    (subpath "/usr")
+    (subpath "/System")
+    (subpath "/Library")
+    (subpath "/Applications/Xcode.app")
+    (subpath "/opt/homebrew")
+    (subpath "/private/etc")
+    (subpath "/private/var/db/dyld")
+    (subpath "/private/var/db/timezone")
+    (subpath (param "TMPDIR"))
+    (subpath "/private/tmp")
+    (subpath "/dev")
+    (subpath (param "AGENT_HOME"))
+    (subpath (param "PROJECTS"))
+    (subpath (param "OPENCODE_DIR"))
+    (literal "/private/var/run/resolv.conf"))
+(allow file-write*
+    (subpath (param "AGENT_HOME"))
+    (subpath (param "PROJECTS"))
+    (subpath (param "TMPDIR"))
+    (subpath "/private/tmp")
+    (literal "/dev/null"))
+;; A hook or a filter driver written here runs later, outside this profile.
+(deny file-write*
+    (regex #"/\.git/hooks(/|$)")
+    (regex #"/\.git/config$"))
+
+;; --- network --------------------------------------------------------------
+;; The agent installs packages and reaches model providers.  PR 2 replaces this
+;; with one local proxy port; until then it is no wider than the container was.
+(allow network-outbound)
+;; The port the daemon calls, on whichever one address the settings name.  A
+;; wildcard host is not expressible here, so the port is pinned and the
+;; launcher reads the address from the device's own URL.
+(allow network-bind (local tcp "*:4096"))
+(allow network-inbound (local tcp "*:4096"))

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Keep Vigo's daemon running at login, natively, under Seatbelt.
+
+  install.sh fills the two placeholders and loads it.  The sandbox profile is
+  applied by run.sh, not by a `SandboxProfile` key: launchd's own key aborts
+  the job on macOS 27 (xpcproxy dies with OS_REASON_LIBSYSTEM), which was
+  measured before this file was written.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.vigo.bot</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__CHECKOUT__/deploy/native/run.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__CHECKOUT__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>Nice</key>
+    <integer>5</integer>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.local/state/vigo/vigo.err</string>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.local/state/vigo/vigo.out</string>
+</dict>
+</plist>

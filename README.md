@@ -491,6 +491,95 @@ password and nothing runs before your Keychain is unlocked.
 Both restart themselves after a crash, which matters at login: the container binds the tailnet address, so it exits
 until Tailscale is up, and systemd simply tries again.
 
+### Running natively under Seatbelt on macOS
+
+`deploy/native/` runs the daemon and a second OpenCode under Seatbelt, with no VM and no Linux layer. On an M-series
+Mac the podman machine idles at **6.2 W** above the machine's baseline, measured with no containers running. The
+native pair adds no measurable idle draw: the daemon is about 35 MB and 0.0% CPU.
+
+```sh
+deploy/native/install.sh --check     # what it would write
+deploy/native/install.sh             # seed the agent home and load both jobs
+deploy/native/selftest.sh            # prove every deny still holds
+```
+
+This replaces the two LaunchAgents in step 6 on macOS. There are two sandboxed jobs:
+
+- `dev.vigo.bot` is the daemon. It sees the checkout, its settings, its state and the three SSH files it needs, and
+  nothing else under your home. It has no Keychain, no `~/Projects` and no way to start a program outside the
+  profile.
+- `dev.vigo.agent` is the agent's own OpenCode, with `HOME` at `~/.local/share/vigo-agent`. It is a second instance,
+  not a mode of yours: its own settings, auth and sessions. It sees `~/Projects` and its home, and it cannot read the
+  daemon's settings, state or Keychain. It cannot write a `.git/hooks` or a `.git/config` in a project, because both
+  run later outside the profile.
+
+Your own OpenCode is untouched. The shared binary is read-only to the agent.
+
+**Secrets.** The launcher reads `tokenCommand` / `passwordCommand` / `peerPasswordCommand` outside the sandbox and
+passes the values on descriptors that point at unlinked files. There is no secret file for another process to
+hardlink, and the daemon never reads one from a path. The SSH read key is loaded into an agent by the launcher; the
+daemon talks to the socket and never reads the private key.
+
+**The profiles** are `deploy/native/vigo.sb` and `deploy/native/agent.sb`, with paths passed as `-D` parameters.
+`run.sh` applies them with `sandbox-exec`; launchd's own `SandboxProfile` key aborts a job on macOS 27, which was
+measured before this was written. Run `selftest.sh` after every macOS update, because a changed policy is otherwise a
+silent hole.
+
+**Moving from the container.** Boot the container job and its host runner out first, then install the native jobs, so
+two daemons never answer Discord:
+
+```sh
+launchctl bootout gui/$(id -u)/dev.vigo.container 2>/dev/null
+launchctl bootout gui/$(id -u)/dev.vigo.host-runner 2>/dev/null
+mv ~/Library/LaunchAgents/dev.vigo.container.plist ~/Library/LaunchAgents/dev.vigo.container.plist.off
+mv ~/Library/LaunchAgents/dev.vigo.host-runner.plist ~/Library/LaunchAgents/dev.vigo.host-runner.plist.off
+mv ~/.config/vigo/vigo.json ~/.config/vigo/vigo.container.json
+cp ~/.config/vigo/vigo.host.json ~/.config/vigo/vigo.json
+deploy/native/install.sh
+```
+
+The container's settings read `/run/secrets`, which exists only inside the container. The host settings run the
+Keychain commands, which is what the launcher expects.
+
+Once nothing uses `~/.ssh/vigo_container_ed25519`, delete it. It is a passphraseless key with write access on
+VIGO-VI, and it exists only for the Linux container.
+
+### Controlling it
+
+One command runs the whole thing, the daemon and its agent, however they are installed:
+
+```sh
+vigo on       # start both jobs
+vigo off      # stop both
+vigo pause    # refuse new questions, let the running one finish, hold the agent to 35%
+vigo resume   # accept questions again, give the agent 65% back
+vigo status   # the backend, each job and its CPU, and whether it is paused
+vigo watch    # pause while a game owns the screen, and resume when it lets go
+```
+
+`vigo --help` lists them. On macOS the jobs are `dev.vigo.bot` and `dev.vigo.agent` on a native install, or
+`dev.vigo.container` in the container. On Linux they are the systemd units.
+
+`pause` is the one to run before a game. A question already running finishes and its answer is posted. A new
+question gets one short refusal. The flag lives in the daemon's state file, so it survives a restart, and the CPU cap
+reads the same flag, so the ceiling drops without a second channel.
+
+The 65% and 35% are shares of the whole machine, so 65 on ten cores is 6.5 cores. macOS has no per-process CPU
+quota. `vigo/cap.py` samples the agent's process tree and stops it for the rest of a quarter-second window when it
+has used more than its share, which is a duty cycle and can overshoot one window. `ProcessType=Background` and `Nice`
+make the scheduler yield as well, and `pause` also sets the agent to background QoS with `taskpolicy`.
+
+`vigo watch` polls every 3 seconds and pauses on the first sign of a full-screen game, then waits 25 seconds of
+clear screen before it resumes, so an alt-tab does not flap it. macOS has no public Game Mode API, so the sign is the
+display-sleep assertion in `pmset -g assertions`, minus a short list of apps that are not games and minus anything
+inside the agent's own process tree, because the agent may start an emulator itself. `vigo watch --once` prints what
+it sees, and `--dry-run` keeps watching without changing anything. A full-screen video can still trigger it. On Linux
+it asks GameMode first and falls back to systemd's idle inhibitors.
+
+**GPU** has no OS-level cap on macOS: Metal, `taskpolicy` and Seatbelt do not limit it. A GPU-heavy emulator is
+bounded by its own frame and resolution settings, and by not running two at once. `pause` stops new work but lets the
+running one finish, so a run already on the GPU keeps it until it ends.
+
 ### Running in a rootless pod
 
 `deploy/container/` runs two rootless containers in one pod: one network namespace, two file-system

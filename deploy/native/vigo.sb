@@ -1,0 +1,113 @@
+;; Vigo's daemon, under Seatbelt.
+;;
+;;   sandbox-exec -D CHECKOUT=... -D STATE=... -D SSH_DIR=... \
+;;       -D TMPDIR=... -D SSH_AUTH_SOCK=... -D PEER_PORT=4098 \
+;;       -f vigo.sb <python> -m vigo
+;;
+;; Deny by default.  The daemon sees the checkout, its settings, its state and
+;; nothing else under the home directory.  It has no Keychain, no Mach service
+;; that reaches securityd, and no way to start a program outside this profile.
+;; The SSH key is not here either: the launcher loads it into an agent and this
+;; process talks to the socket, which is why a stolen daemon cannot read a key.
+;;
+;; macOS resolves symlinks before it matches a rule, so every path below is the
+;; resolved one (/private/etc, not /etc).  Bun and Python also walk the
+;; ancestors of the working directory, but only the agent needs those reads.
+
+(version 1)
+(deny default)
+
+;; --- programs -------------------------------------------------------------
+(allow process-exec
+    (subpath "/opt/homebrew")
+    (subpath "/usr/bin")
+    (subpath "/bin")
+    (subpath "/usr/sbin"))
+;; The setuid binaries, and the ones that start something outside the sandbox.
+(deny process-exec
+    (literal "/usr/bin/security")
+    (literal "/usr/bin/osascript")
+    (literal "/usr/bin/open")
+    (literal "/bin/launchctl")
+    (literal "/usr/bin/launchctl")
+    (literal "/usr/bin/sudo")
+    (literal "/usr/bin/su")
+    (literal "/usr/bin/login")
+    (literal "/usr/bin/newgrp")
+    (literal "/usr/bin/top")
+    (literal "/bin/ps")
+    (literal "/usr/bin/crontab")
+    (literal "/usr/bin/at")
+    (literal "/usr/bin/atq")
+    (literal "/usr/bin/atrm")
+    (literal "/usr/bin/batch")
+    (literal "/usr/bin/quota")
+    (literal "/usr/sbin/traceroute")
+    (literal "/usr/sbin/traceroute6")
+    (literal "/usr/bin/lldb")
+    (literal "/usr/bin/sample")
+    (literal "/usr/bin/vmmap")
+    (literal "/usr/bin/dtrace")
+    (literal "/usr/bin/defaults")
+    (literal "/usr/bin/pmset")
+    (literal "/usr/bin/tccutil"))
+(allow process-fork)
+(allow signal (target self))
+(allow sysctl-read)
+(allow ipc-posix-shm)
+
+;; --- Mach -----------------------------------------------------------------
+;; User lookup for git, and the resolver.  Nothing here is the Keychain.
+(allow mach-lookup
+    (global-name "com.apple.system.opendirectoryd.libinfo")
+    (global-name "com.apple.system.opendirectoryd.membership")
+    (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+    (global-name "com.apple.SystemConfiguration.configd")
+    (global-name "com.apple.networkd")
+    (global-name "com.apple.dnssd.service"))
+
+;; --- files ----------------------------------------------------------------
+;; Metadata is names and sizes, never contents.  Python's realpath needs it.
+(allow file-read-metadata)
+(allow file-read*
+    (literal "/")
+    (subpath "/usr")
+    (subpath "/System")
+    (subpath "/Library")
+    (subpath "/Applications/Xcode.app")
+    (subpath "/opt/homebrew")
+    (subpath "/private/etc")
+    (subpath "/private/var/db/dyld")
+    (subpath "/private/var/db/timezone")
+    (subpath (param "TMPDIR"))
+    (subpath "/private/tmp")
+    (subpath "/dev")
+    (subpath (param "CHECKOUT"))
+    (subpath (param "STATE"))
+    (subpath (param "SSH_DIR"))
+    (literal "/private/var/run/resolv.conf"))
+(allow file-write*
+    (subpath (param "CHECKOUT"))
+    (subpath (param "STATE"))
+    (subpath (param "TMPDIR"))
+    (subpath "/private/tmp")
+    (literal "/dev/null"))
+
+;; --- network --------------------------------------------------------------
+;; HTTPS for Discord, SSH for a pull, the OpenCode port, the peer API, and the
+;; resolver socket.  Nothing else leaves this process.
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote tcp "*:22")
+    (remote tcp "*:4096")
+    (remote tcp "*:4098")
+    (remote tcp "*:53")
+    (remote udp "*:53")
+    (literal (param "SSH_AUTH_SOCK"))
+    (literal "/private/var/run/mDNSResponder"))
+;; The peer port, on whichever one address the settings name.  Seatbelt takes
+;; only "*" or "localhost" as a host here, so the port is pinned and the
+;; launcher refuses a wildcard `peerHost`, which is what keeps it off a café
+;; Wi-Fi.
+(allow network-bind (local tcp "*:4098"))
+(allow network-inbound (local tcp "*:4098"))

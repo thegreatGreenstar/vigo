@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Keep Vigo's agent running at login: a second OpenCode, with its own home.
+
+  It is a separate job from the daemon so that a daemon restart (an upgrade
+  ends the process) never cuts a turn that is in flight, and so that each
+  process gets the profile it needs.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.vigo.agent</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__CHECKOUT__/deploy/native/run.sh</string>
+        <string>agent</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__CHECKOUT__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>Nice</key>
+    <integer>10</integer>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.local/state/vigo/agent.err</string>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.local/state/vigo/agent.out</string>
+</dict>
+</plist>
