@@ -70,6 +70,7 @@ for pair in "daemon:$daemon_user:$daemon_uid" "agent:$agent_user:$agent_uid"; do
             -roleAccount -shell /usr/bin/false -home "/Users/$user"
     fi
     dscl . -create "/Users/$user" IsHidden 1
+    dscl . -create "/Users/$user" NFSHomeDirectory "/Users/$user"
     mkdir -p "/Users/$user"
     chown "$user":staff "/Users/$user"
     chmod 700 "/Users/$user"
