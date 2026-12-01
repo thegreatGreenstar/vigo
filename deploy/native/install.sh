@@ -69,12 +69,15 @@ else:
     print("127.0.0.1")
 PY
 )
-password=$(/usr/bin/sudo -u "$owner" env PYTHONPATH="$repo" \
-    "$python" "$here/secrets.py" --config "$config" --value password)
-[ -n "$password" ] || die "the settings name no password for the agent"
-printf '%s\n' "$password" > "$etc/agent-password"
-chown "$agent_user":staff "$etc/agent-password"
-chmod 600 "$etc/agent-password"
+# Written by the owner, never printed, then moved into the agent's file.
+password_tmp=$owner_home/.local/state/vigo/.agent-password.$$
+rm -f "$password_tmp"
+/usr/bin/sudo -u "$owner" env PYTHONPATH="$repo" \
+    "$python" "$here/secrets.py" --config "$config" \
+    --write password --out "$password_tmp" >/dev/null
+[ -s "$password_tmp" ] || die "the settings name no password for the agent"
+install -m 600 -o "$agent_user" -g staff "$password_tmp" "$etc/agent-password"
+rm -f "$password_tmp"
 cat > "$etc/agent.json" <<EOF
 {"bind": "$bind", "port": 4096, "ownerHome": "$owner_home",
  "passwordFile": "$etc/agent-password"}

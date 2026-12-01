@@ -11,9 +11,12 @@ descriptors instead of the values, and passes those descriptors to the daemon.
 The descriptors are opened on unlinked files.  There is no path left, so no
 hardlink can find them, and the daemon closes each one after reading it.
 
-    secrets.py --config vigo.json --runtime vigo.native.json -- VigoDaemon.app/... 
+    secrets.py --config vigo.json --runtime vigo.native.json -- VigoDaemon.app/...
 
-    secrets.py --config vigo.json --value token
+    secrets.py --config vigo.json --write password --out FILE
+
+Nothing here prints a secret.  The write form exists for the agent's password,
+which another uid must read and this process must never show.
 """
 
 from __future__ import annotations
@@ -118,7 +121,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="secrets")
     parser.add_argument("--config", required=True)
     parser.add_argument("--runtime")
-    parser.add_argument("--value", choices=("token", "password", "peerPassword"))
+    parser.add_argument("--write", choices=("token", "password", "peerPassword"))
+    parser.add_argument("--out")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
 
@@ -133,8 +137,21 @@ def main(argv: list[str]) -> int:
         print(f"vigo: {config_path}: not JSON ({error.msg})", file=sys.stderr)
         return 2
 
-    if args.value:
-        print(_resolved(raw, base, args.value, "the file"))
+    if args.write:
+        if not args.out:
+            parser.error("--out is needed with --write")
+        out = Path(os.path.expanduser(args.out))
+        value = _resolved(raw, base, args.write, "the file")
+        if not value:
+            print(f"vigo: the settings name no {args.write}", file=sys.stderr)
+            return 2
+        handle = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(handle, (value + "\n").encode())
+        finally:
+            os.close(handle)
+        os.chmod(out, 0o600)
+        print(f"wrote {out}")
         return 0
 
     if not args.runtime or not args.command:
