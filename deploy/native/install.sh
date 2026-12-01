@@ -117,6 +117,7 @@ say "daemon secrets written, 0600, owned by $daemon_user"
 /usr/bin/sudo -u "$owner" "$python" - "$source_config" \
     "$daemon_home/.config/vigo/vigo.json" "$daemon_home/.config/vigo" <<'PY'
 import json, os, sys
+from urllib.parse import urlsplit
 source, target, secrets = sys.argv[1:4]
 with open(source, encoding="utf-8") as handle:
     data = json.load(handle)
@@ -131,6 +132,8 @@ for entry in data.get("devices", []):
                 f"is not under {root}"
             )
         entry["directory"] = directory
+        port = urlsplit(entry.get("url", "")).port or 4096
+        entry["url"] = f"http://127.0.0.1:{port}"
         break
 else:
     raise SystemExit(f"vigo: the device {name!r} is not in devices")
@@ -194,29 +197,8 @@ install -m 600 -o "$agent_user" -g staff "$tmp/password" \
     "$agent_home/.config/vigo/agent-password"
 rm -rf "$tmp"
 
-bind=$(/usr/bin/sudo -u "$owner" "$python" - "$source_config" <<'PY'
-import ipaddress, json, socket, sys
-from urllib.parse import urlsplit
-with open(sys.argv[1], encoding="utf-8") as handle:
-    data = json.load(handle)
-name = data.get("device")
-host = "127.0.0.1"
-for entry in data.get("devices", []):
-    if entry.get("name") == name:
-        host = urlsplit(entry.get("url", "")).hostname or "127.0.0.1"
-        break
-try:
-    infos = socket.getaddrinfo(host, None)
-except OSError:
-    raise SystemExit(f"vigo: cannot resolve the agent bind {host!r}")
-tailnet = ipaddress.ip_network("100.64.0.0/10")
-for info in infos:
-    address = ipaddress.ip_address(info[4][0])
-    if not (address.is_loopback or address in tailnet):
-        raise SystemExit(f"vigo: the agent bind {host!r} is not loopback or the tailnet")
-print(host)
-PY
-)
+bind=127.0.0.1
+port=4096
 cat > "$agent_home/.config/vigo/agent.json" <<EOF
 {"bind": "$bind", "port": 4096}
 EOF

@@ -548,8 +548,9 @@ updater refuses when no allowed signers file exists. The `/vigo upgrade`
 command in Discord refuses on this install and names the local command.
 
 **Egress.** A pf anchor matches the socket owner. The agent may reach TCP 22 and
-443 and DNS. The daemon adds 443, DNS, OpenCode on loopback 4096, and the
-peer on loopback or the tailnet 4098. Each service drops inbound outside those
+443 and DNS. The daemon adds 443, DNS, its local OpenCode on loopback 4096, the
+peer's OpenCode on loopback or the tailnet 4096, and the peer on loopback or the
+tailnet 4098. Each service drops inbound outside those
 rules. `install.sh` installs the anchor, appends the reference to `/etc/pf.conf`
 once (backup at `/etc/pf.conf.vigo-backup`), and loads
 `/Library/LaunchDaemons/dev.vigo.pf.plist` at boot. The pf job writes a
