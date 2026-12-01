@@ -240,8 +240,9 @@ or `/vigo upgrade` fails inside the container.
 
 ## Commits
 
-Batch the work: **one commit per request, or fewer**. Never one per change, and never while changes are still landing.
-Run the full suite once, then stage everything and commit.
+One change per commit. A pull request may hold several commits, each one change, all serving its single goal. Do not
+merge two changes into one commit, and do not split one change across commits to make a pattern. Run the full suite
+once, then stage each change and commit. Do not commit while changes are still landing.
 
 Vigo signs every commit as `VIGO-VI`. On Linux the signing key is a TPM key held by `vigo-ssh-agent`; on macOS it is
 the container's SSH key. The signature carries Vigo's identity and costs no YubiKey and no Touch ID, because it is
