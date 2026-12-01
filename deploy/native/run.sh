@@ -91,6 +91,12 @@ Host github.com github-read github-write
     BatchMode yes
 EOF
 
+    # A macOS update that stops a deny from applying must not start quietly.
+    # The selftest takes a few tenths of a second and runs no network command.
+    VIGO_STATE_HOME=$state_root VIGO_AGENT_HOME=$agent_home VIGO_PROJECTS=$projects \
+        "$native/selftest.sh" >/dev/null 2>&1 \
+        || die "the sandbox no longer denies what it must; run deploy/native/selftest.sh"
+
     rm -f "$sock"
     /usr/bin/ssh-agent -D -a "$sock" >/dev/null 2>&1 &
     agent_pid=$!
