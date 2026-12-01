@@ -45,7 +45,11 @@ if [ -d "$data_src" ]; then
     chown -R "$owner":"$group" "$data_dst"
     chmod -R g+rX,o-rwx "$data_dst"
     chmod -R g-w "$data_dst"
-    say "mirrored $data_src to $data_dst read-only for the agent"
+    if [ -d "$data_dst/state" ]; then
+        chgrp -R "$group" "$data_dst/state"
+        chmod -R g+rwX,o-rwx "$data_dst/state"
+    fi
+    say "mirrored $data_src to $data_dst, with writable state for the agent"
 else
     say "note: $data_src is missing, so no ScarletNX data was copied"
 fi
