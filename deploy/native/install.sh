@@ -50,6 +50,7 @@ fi
 install -d -m 755 "$apps"
 install -m 755 "$here/run.sh" "$apps/run.sh"
 install -m 755 "$here/upgrade.sh" "$apps/upgrade.sh"
+install -m 755 "$here/share-data.sh" "$apps/share-data.sh"
 install -m 755 "$here/secrets.py" "$apps/secrets.py"
 install -m 755 "$here/selftest.sh" "$apps/selftest.sh"
 install -m 644 "$here/known_hosts" "$apps/known_hosts"
@@ -147,8 +148,13 @@ say "daemon settings rewritten to files it owns"
 # --- the agent --------------------------------------------------------------
 install -d -m 700 -o "$agent_user" -g staff \
     "$agent_home/.config/vigo" "$agent_home/.config/opencode" \
-    "$agent_home/.config/gh" "$agent_home/.local/share/opencode" \
-    "$agent_home/.local/state" "$agent_home/.cache" "$agent_home/tmp"
+    "$agent_home/.config/gh" "$agent_home/.local/share" \
+    "$agent_home/.local/share/opencode" "$agent_home/.local/state" \
+    "$agent_home/.cache" "$agent_home/tmp"
+ln -sfn /Users/Shared/vigo/switch "$agent_home/.switch"
+ln -sfn /Users/Shared/vigo/scarletnx "$agent_home/.local/share/scarletnx"
+chown -h "$agent_user":staff "$agent_home/.switch" \
+    "$agent_home/.local/share/scarletnx"
 
 tmp=$owner_home/.local/state/vigo/.native-agent.$$
 rm -rf "$tmp"

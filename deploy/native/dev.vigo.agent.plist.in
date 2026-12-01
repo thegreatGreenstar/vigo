@@ -32,6 +32,10 @@
         <string>/Users/Shared/vigo/cache/npm</string>
         <key>XDG_CACHE_HOME</key>
         <string>/Users/Shared/vigo/cache/xdg</string>
+        <key>VIGO_SWITCH_KEYS</key>
+        <string>/Users/Shared/vigo/switch</string>
+        <key>VIGO_SCARLETNX_DATA</key>
+        <string>/Users/Shared/vigo/scarletnx</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>

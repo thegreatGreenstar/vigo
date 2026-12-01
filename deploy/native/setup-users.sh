@@ -16,6 +16,8 @@ owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
 shared=${VIGO_SHARED:-/Users/Shared/vigo}
 projects=${VIGO_PROJECTS:-$shared/projects}
 cache=${VIGO_CACHE:-$shared/cache}
+switch=${VIGO_SWITCH:-$shared/switch}
+scarletnx=${VIGO_SCARLETNX:-$shared/scarletnx}
 daemon_user=_vigo_daemon
 agent_user=_vigo_agent
 daemon_uid=495
@@ -134,6 +136,9 @@ for name in ccache sccache pip npm xdg; do
     install -d -m 2770 -o "$owner" -g "$group" "$cache/$name"
 done
 say "shared caches: $cache (ccache, sccache, pip, npm, xdg)"
+
+install -d -m 2750 -o "$owner" -g "$group" "$switch" "$scarletnx"
+say "read-only data roots: $switch, $scarletnx"
 
 chmod -a "$agent_user allow search" "$owner_home" 2>/dev/null || true
 if /bin/ls -le "$owner_home" 2>/dev/null | grep -q "$agent_user"; then
