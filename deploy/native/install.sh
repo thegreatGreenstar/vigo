@@ -261,7 +261,7 @@ fi
 say "agent home filled (bind $bind)"
 
 # --- the jobs ---------------------------------------------------------------
-install -d -m 755 /Library/Logs/Vigo
+install -d -m 700 -o root -g wheel /Library/Logs/Vigo
 for name in bot agent; do
     install -m 644 "$here/dev.vigo.$name.plist.in" \
         "/Library/LaunchDaemons/dev.vigo.$name.plist"
@@ -271,6 +271,8 @@ for name in bot agent; do
 done
 for log in vigo.err vigo.out agent.err agent.out; do
     touch "/Library/Logs/Vigo/$log"
+    chown root:wheel "/Library/Logs/Vigo/$log"
+    chmod 600 "/Library/Logs/Vigo/$log"
     chflags uappend "/Library/Logs/Vigo/$log" 2>/dev/null \
         || say "note: $log is not append-only (clear it with chflags nouappend)"
 done
