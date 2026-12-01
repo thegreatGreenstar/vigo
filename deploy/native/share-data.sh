@@ -55,6 +55,8 @@ if [ -d "$data_src" ]; then
     chgrp "$group" "$data_dst"
     chmod 770 "$data_dst"
     if [ -d "$data_dst/recompiled" ]; then
+        chgrp -R "$group" "$data_dst/recompiled"
+        chmod -R g+rX,o-rwx "$data_dst/recompiled"
         chgrp "$group" "$data_dst/recompiled"
         chmod 750 "$data_dst/recompiled"
         for game in "$data_dst/recompiled"/*; do
@@ -63,12 +65,12 @@ if [ -d "$data_src" ]; then
             chmod 770 "$game"
         done
     fi
-    for dir in cache save trash state; do
+    for dir in cache config save trash state; do
         [ -d "$data_dst/$dir" ] || mkdir -p "$data_dst/$dir"
         chgrp -R "$group" "$data_dst/$dir"
         chmod -R g+rwX,o-rwx "$data_dst/$dir"
     done
-    say "shared $data_dst (clone, game dirs, cache, save, trash and state writable)"
+    say "shared $data_dst (clone, game data readable, writable dirs open)"
 else
     say "note: $data_src is missing, so no ScarletNX data was copied"
 fi
