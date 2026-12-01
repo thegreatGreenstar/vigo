@@ -509,8 +509,9 @@ group `vigoagent`. `--move-projects` moves `~/Projects` there and leaves a
 symlink, so your tools keep the old path. `install.sh` rewrites this device's
 `directory` to the real path, so the daemon and agent never traverse your home.
 Build caches live at `/Users/Shared/vigo/cache` and are group-writable.
-`share-data.sh` copies the Switch keys and the ScarletNX data into read-only
-roots.
+`share-data.sh` copies the Switch keys and clones the ScarletNX data. The game
+files are read-only, and the game dirs, cache, save, trash and state are
+writable so the app can deploy and log.
 
 - `_vigo_daemon` is a role account (UID 495) and owns the daemon, its checkout,
   its settings, its state and its token. Its home is 0700. It has no SSH key and
@@ -572,10 +573,11 @@ the old container key instead. The agent's gh token is read from
 `VIGO_SEED_AGENT=1` copies the owner's once, with a warning, for a one-machine
 trial.
 
-`share-data.sh` copies `prod.keys` and `title.keys` from `~/.switch` and mirrors
+`share-data.sh` copies `prod.keys` and `title.keys` from `~/.switch` and clones
 `~/Library/Application Support/scarletnx` into `/Users/Shared/vigo/switch` and
-`/Users/Shared/vigo/scarletnx`. The copies are 0640 or 2750, owned by you with
-group `vigoagent`, and read-only to the agent. The agent can read them, so a
+`/Users/Shared/vigo/scarletnx`. The keys are 0640 and read-only. The data is a
+clone: the game files are read-only, and the game dirs, cache, save, trash and
+state are group-writable. The agent can read the keys, so a
 prompt injection or a malicious dependency can exfiltrate them over 443. Keep
 them out of the repository, the log and Discord. The redaction engine that will
 screen key material is not in this change.
