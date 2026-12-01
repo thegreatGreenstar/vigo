@@ -41,7 +41,17 @@ else
 fi
 
 if [ -d "$data_src" ]; then
-    /usr/bin/rsync -a --delete "$data_src/" "$data_dst/"
+    tmp="$shared/.scarletnx-new.$$"
+    rm -rf "$tmp"
+    if /bin/cp -cR "$data_src" "$tmp" 2>/dev/null; then
+        say "cloned $data_src with APFS copy-on-write"
+    else
+        /usr/bin/rsync -a "$data_src/" "$tmp/" \
+            || die "cannot copy $data_src"
+        say "copied $data_src (no APFS clone, so this uses full space)"
+    fi
+    rm -rf "$data_dst"
+    mv "$tmp" "$data_dst"
     chown -R "$owner":"$group" "$data_dst"
     chmod -R g+rX,o-rwx "$data_dst"
     chmod -R g-w "$data_dst"
@@ -49,7 +59,7 @@ if [ -d "$data_src" ]; then
         chgrp -R "$group" "$data_dst/state"
         chmod -R g+rwX,o-rwx "$data_dst/state"
     fi
-    say "mirrored $data_src to $data_dst, with writable state for the agent"
+    say "shared $data_dst (clone, state writable for the agent)"
 else
     say "note: $data_src is missing, so no ScarletNX data was copied"
 fi
