@@ -976,9 +976,9 @@ class Ask:
                 self.client.set_goal(session, f"{SELF}\n\n{self.goal}\n\n{RULES}")
             else:
                 self.client.prompt(session, self.question())
-        except OpenCodeError as error:
+        except OpenCodeError:
             session_stop.set()
-            log.info(f"ask: the prompt was refused ({error.message})")
+            log.info("ask: the prompt was refused")
             self._tell("The device would not take the question.")
             return
 

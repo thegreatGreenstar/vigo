@@ -874,8 +874,8 @@ class App:
             said = OpenCode(device.url, device.password).generate_text(
                 describe_prompt(prompt), model=self.config.model.as_ref(), timeout=8.0,
             )
-        except OpenCodeError as error:
-            log.info(f"ack: the device did not describe it ({error.message})")
+        except OpenCodeError:
+            log.info("ack: the device did not describe it")
             return ""
         phrase = " ".join(str(said or "").split()).strip("\"'` ")
         phrase = phrase.rstrip(".").strip()
