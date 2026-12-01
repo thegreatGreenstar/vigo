@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The agent, under App Sandbox and a dedicated uid.
+
+  The sandbox bounds files and network.  The uid bounds credentials: `security`
+  runs as _vigo_agent, so the owner's login Keychain is not reachable, and a
+  job it starts belongs to _vigo_agent, not the owner.  Both are maintained by
+  Apple as part of macOS.
+
+  @HOME@ is the owner's home, for ~/Projects and the read-only OpenCode
+  install.  @AGENT_HOME@ is the agent's own home.
+-->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <key>com.apple.security.network.server</key>
+    <true/>
+
+    <key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
+    <array>
+        <string>@HOME@/Projects/</string>
+        <string>@AGENT_HOME@/</string>
+    </array>
+    <key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+    <array>
+        <string>@HOME@/.opencode/</string>
+        <string>/opt/homebrew/</string>
+        <string>/usr/local/</string>
+        <string>/Applications/Xcode.app/</string>
+    </array>
+</dict>
+</plist>

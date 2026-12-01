@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The agent, as _vigo_agent, under App Sandbox.
+
+  The job belongs to the owner's launchd session, so `vigo on` and `vigo off`
+  work without root.  sudo is passwordless for exactly this one command, from
+  /etc/sudoers.d/vigo-agent, and the process it starts is the agent's uid.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.vigo.agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/sudo</string>
+        <string>-n</string>
+        <string>-H</string>
+        <string>-u</string>
+        <string>_vigo_agent</string>
+        <string>/usr/local/libexec/vigo/run.sh</string>
+        <string>agent</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>Nice</key>
+    <integer>10</integer>
+    <key>StandardErrorPath</key>
+    <string>__OWNER_HOME__/.local/state/vigo/agent.err</string>
+    <key>StandardOutPath</key>
+    <string>__OWNER_HOME__/.local/state/vigo/agent.out</string>
+</dict>
+</plist>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The daemon, as the owner, under App Sandbox.  run.sh is outside the sandbox
+  and execs the signed launcher, which applies it.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.vigo.bot</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/libexec/vigo/run.sh</string>
+        <string>daemon</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>Nice</key>
+    <integer>5</integer>
+    <key>StandardErrorPath</key>
+    <string>__OWNER_HOME__/.local/state/vigo/vigo.err</string>
+    <key>StandardOutPath</key>
+    <string>__OWNER_HOME__/.local/state/vigo/vigo.out</string>
+</dict>
+</plist>

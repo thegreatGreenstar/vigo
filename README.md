@@ -491,6 +491,121 @@ password and nothing runs before your Keychain is unlocked.
 Both restart themselves after a crash, which matters at login: the container binds the tailnet address, so it exits
 until Tailscale is up, and systemd simply tries again.
 
+### Running natively under App Sandbox on macOS
+
+`deploy/native/` runs the daemon and a second OpenCode under App Sandbox, Apple's
+maintained sandbox, with no VM and no Linux layer. On an M-series Mac the podman
+machine idles at 6.2 W above the baseline, measured with no containers running.
+The native pair adds no measurable idle draw: the daemon is about 35 MB and 0.0%
+CPU.
+
+App Sandbox is applied from the signature of a small launcher, ad-hoc signed, so
+no Developer ID and no provisioning profile are needed. The agent also runs as a
+dedicated uid, `_vigo_agent`, so `security` cannot read your login Keychain and a
+job it starts belongs to the agent, not to you.
+
+```sh
+sudo deploy/native/setup-agent-user.sh --apply   # once: the uid, the group, the sudo rule
+sudo deploy/native/install.sh                    # build, sign, seed, load both jobs
+deploy/native/selftest.sh                        # prove the denies
+```
+
+The first grants `_vigo_agent` group write on `~/Projects` and search on your
+home, so it can reach Projects and the read-only OpenCode install and nothing
+else. The second builds and signs the launchers in `/usr/local/libexec/vigo`,
+seeds the agent's app container, and loads both jobs. The third prints every
+deny.
+
+Two jobs, both in your launchd session so `vigo on` and `vigo off` need no root:
+
+- `dev.vigo.bot` is the daemon, as you.
+- `dev.vigo.agent` is the agent, as `_vigo_agent`, through one passwordless sudo
+  rule for exactly its own script.
+
+What the sandbox grants:
+
+- The daemon reads and writes the checkout and `~/.local/state/vigo`, reads
+  `~/.config/vigo`, and reads `/opt/homebrew`, `/usr/local` and Xcode. It has no
+  `~/.ssh` (the launcher uses an ssh-agent socket), no `~/Projects`, and no
+  Keychain.
+- The agent reads and writes `~/Projects` and its own home, and reads
+  `~/.opencode`, `/opt/homebrew`, `/usr/local` and Xcode. It has no `~/.ssh`, no
+  settings, and cannot read the daemon's app container.
+
+**Secrets.** The launcher reads `tokenCommand`, `passwordCommand` and
+`peerPasswordCommand` outside the sandbox and passes the values on descriptors
+for unlinked files. The daemon never reads a secret from a path and has no
+Keychain access. The agent's OpenCode password is in
+`/usr/local/etc/vigo/agent-password`, readable only by `_vigo_agent`.
+
+The launcher is `deploy/native/launch.c`, built and ad-hoc signed by `build.sh`
+with `daemon.entitlements.in` and `agent.entitlements.in`. The entitlements use
+`temporary-exception` paths because a headless daemon cannot run an open panel.
+That is a compatibility grant, not the App Store path. The sandbox itself is
+Apple's, shipped with macOS and covered by its security updates.
+
+**Moving from the container.** Boot the container jobs out, switch to the host
+settings, then run the three commands above:
+
+```sh
+launchctl bootout gui/$(id -u)/dev.vigo.container 2>/dev/null
+launchctl bootout gui/$(id -u)/dev.vigo.host-runner 2>/dev/null
+mv ~/Library/LaunchAgents/dev.vigo.container.plist ~/Library/LaunchAgents/dev.vigo.container.plist.off
+mv ~/Library/LaunchAgents/dev.vigo.host-runner.plist ~/Library/LaunchAgents/dev.vigo.host-runner.plist.off
+mv ~/.config/vigo/vigo.json ~/.config/vigo/vigo.container.json
+cp ~/.config/vigo/vigo.host.json ~/.config/vigo/vigo.json
+sudo deploy/native/setup-agent-user.sh --apply
+sudo deploy/native/install.sh
+deploy/native/selftest.sh
+```
+
+Once nothing uses `~/.ssh/vigo_container_ed25519`, delete it. It is a
+passphraseless key with write access on VIGO-VI, and it exists only for the
+Linux container.
+
+### Controlling it
+
+One command runs the whole thing, the daemon and its agent, however they are installed:
+
+```sh
+vigo on       # start both jobs
+vigo off      # stop both
+vigo pause    # refuse new questions, let the running one finish, hold the agent to 35%
+vigo resume   # accept questions again, give the agent 65% back
+vigo status   # the backend, each job and its CPU, and whether it is paused
+vigo watch    # pause while a game owns the screen, and resume when it lets go
+```
+
+`vigo --help` lists them. On macOS the jobs are `dev.vigo.bot` and
+`dev.vigo.agent` on a native install, or `dev.vigo.container` in the container.
+On Linux they are the systemd units.
+
+`pause` is the one to run before a game. A question already running finishes and
+its answer is posted. A new question gets one short refusal. The flag lives in
+the daemon's state file and in `/Users/Shared/vigo/paused`, which the agent's uid
+can read, so the CPU ceiling drops without a second channel.
+
+The 65% and 35% are shares of the whole machine, so 65 on ten cores is 6.5
+cores. macOS has no per-process CPU quota. `vigo/cap.py` samples the agent's
+process tree and stops it for the rest of a quarter-second window when it has
+used more than its share, which is a duty cycle and can overshoot one window.
+`ProcessType=Background` and `Nice` make the scheduler yield as well.
+
+`vigo watch` polls every 3 seconds and pauses on the first sign of a full-screen
+game, then waits 25 seconds of clear screen before it resumes, so an alt-tab
+does not flap it. macOS has no public Game Mode API, so the sign is the
+display-sleep assertion in `pmset -g assertions`, minus a short list of apps that
+are not games and minus anything inside the agent's own process tree, because
+the agent may start an emulator itself. `vigo watch --once` prints what it sees,
+and `--dry-run` keeps watching without changing anything. A full-screen video
+can still trigger it. On Linux it asks GameMode first and falls back to
+systemd's idle inhibitors.
+
+**GPU** has no OS-level cap on macOS: Metal, `taskpolicy` and App Sandbox do not
+limit it. A GPU-heavy emulator is bounded by its own frame and resolution
+settings, and by not running two at once. `pause` stops new work but lets the
+running one finish, so a run already on the GPU keeps it until it ends.
+
 ### Running in a rootless pod
 
 `deploy/container/` runs two rootless containers in one pod: one network namespace, two file-system
