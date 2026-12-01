@@ -1,19 +1,20 @@
 #!/bin/sh
 # One-time setup for the two service users.
 #
-#   sudo deploy/native/setup-users.sh --apply
+#   sudo deploy/native/setup-users.sh --apply [--move-projects]
 #
 # _vigo_daemon owns the daemon, its checkout, its settings and its state.
-# _vigo_agent owns the agent, its OpenCode data, and group write on ~/Projects.
-# Both homes are 0700.  The owner's home stays 0700 too, except that the agent
-# may search it to reach Projects and the shared OpenCode install.
+# _vigo_agent owns the agent, its OpenCode data, and group write on
+# /Users/Shared/vigo/projects.  Both homes are 0700.  The owner's home stays
+# 0700 and the agent has no search on it.
 #
 # It prints every change and does nothing without --apply.
 set -eu
 
 owner=${SUDO_USER:-$(stat -f '%Su' /dev/console)}
 owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
-projects=${VIGO_PROJECTS:-$owner_home/Projects}
+shared=${VIGO_SHARED:-/Users/Shared/vigo}
+projects=${VIGO_PROJECTS:-$shared/projects}
 daemon_user=_vigo_daemon
 agent_user=_vigo_agent
 daemon_uid=495
@@ -21,13 +22,21 @@ agent_uid=496
 group=vigoagent
 apps=/usr/local/libexec/vigo
 apply=0
-[ "${1:-}" = "--apply" ] && apply=1
+move_projects=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'vigo: %s\n' "$*" >&2; exit 2; }
 
+for arg in "$@"; do
+    case "$arg" in
+    --apply) apply=1 ;;
+    --move-projects) move_projects=1 ;;
+    *) die "unknown option $arg" ;;
+    esac
+done
+
 [ "$(id -u)" = 0 ] || die "run this with sudo"
-[ -d "$projects" ] || die "$projects is missing"
+[ -d "$owner_home" ] || die "$owner_home is missing"
 
 say "owner:   $owner ($owner_home)"
 say "daemon:  $daemon_user (/Users/$daemon_user)"
@@ -62,10 +71,40 @@ dseditgroup -o create "$group" >/dev/null 2>&1 || true
 dseditgroup -o edit -a "$agent_user" -t user "$group" 2>/dev/null || true
 dscl . -read "/Groups/$group" GroupMembership 2>/dev/null | grep -qw "$agent_user" \
     || die "$agent_user is not in $group"
+dseditgroup -o edit -a "$owner" -t user "$group" 2>/dev/null || true
+dscl . -read "/Groups/$group" GroupMembership 2>/dev/null | grep -qw "$owner" \
+    || die "$owner is not in $group"
 gid=$(dscl . -read "/Groups/$group" PrimaryGroupID | awk '{print $2}')
 dscl . -create "/Users/$agent_user" PrimaryGroupID "$gid"
 chown -R "$agent_user":"$group" "/Users/$agent_user"
-say "created $group, made it $agent_user's primary group, so ~/Projects is writable"
+say "created $group, made it $agent_user's primary group, and added $owner"
+
+install -d -m 755 -o root -g wheel "$shared"
+install -d -m 2770 -o "$owner" -g "$group" "$projects"
+say "shared projects root: $projects"
+
+if [ "$move_projects" -eq 1 ]; then
+    if [ -L "$owner_home/Projects" ]; then
+        target=$(readlink "$owner_home/Projects")
+        [ "$target" = "$projects" ] \
+            || die "$owner_home/Projects points to $target, not $projects"
+        say "$owner_home/Projects already points at $projects"
+    elif [ -d "$owner_home/Projects" ]; then
+        if [ -n "$(ls -A "$projects" 2>/dev/null)" ]; then
+            die "$projects is not empty; move $owner_home/Projects by hand"
+        fi
+        rmdir "$projects"
+        mv "$owner_home/Projects" "$projects"
+        ln -s "$projects" "$owner_home/Projects"
+        say "moved $owner_home/Projects to $projects and linked it back"
+    else
+        ln -s "$projects" "$owner_home/Projects"
+        say "linked $owner_home/Projects to $projects"
+    fi
+    chown -h "$owner":staff "$owner_home/Projects" 2>/dev/null || true
+else
+    say "note: pass --move-projects to move $owner_home/Projects and link it"
+fi
 
 chgrp -R "$group" "$projects"
 chmod -R g+rwX "$projects"
