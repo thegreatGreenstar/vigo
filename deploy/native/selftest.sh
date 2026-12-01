@@ -115,7 +115,7 @@ else
 fi
 
 echo "egress"
-if /sbin/pfctl -s References 2>/dev/null | grep -q 'References: [1-9]'; then
+if /sbin/pfctl -s References 2>/dev/null | grep -Eq 'References[[:space:]]*:[[:space:]]*[1-9]'; then
     ok "pf is enabled"
 else
     bad "pf is not enabled"

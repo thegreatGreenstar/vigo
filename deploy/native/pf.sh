@@ -26,7 +26,7 @@ grep -q 'anchor "vigo"' /etc/pf.conf || {
 /sbin/pfctl -a vigo -f /etc/pf.anchors/vigo
 /sbin/pfctl -E >/dev/null
 
-if ! /sbin/pfctl -s References 2>/dev/null | grep -q 'References: [1-9]'; then
+if ! /sbin/pfctl -s References 2>/dev/null | grep -Eq 'References[[:space:]]*:[[:space:]]*[1-9]'; then
     printf 'vigo: pf is loaded but not enabled\n' >&2
     exit 1
 fi

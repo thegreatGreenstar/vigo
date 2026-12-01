@@ -306,7 +306,7 @@ grep -q 'anchor "vigo"' /etc/pf.conf \
 /sbin/pfctl -f /etc/pf.conf
 /sbin/pfctl -a vigo -f /etc/pf.anchors/vigo
 /sbin/pfctl -E >/dev/null
-/sbin/pfctl -s References | grep -q 'References: [1-9]' \
+/sbin/pfctl -s References | grep -Eq 'References[[:space:]]*:[[:space:]]*[1-9]' \
     || die "pf is loaded but not enabled"
 install -d -m 755 /Users/Shared/vigo
 boot=$(/usr/sbin/sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
