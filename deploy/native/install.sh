@@ -188,11 +188,14 @@ if [ -f "$owner_home/.config/vigo/agent-auth.json" ]; then
         "$owner_home/.config/vigo/agent-auth.json" \
         "$agent_home/.local/share/opencode/auth.json"
     say "agent model credential: its own file"
-elif [ -f "$owner_home/.local/share/opencode/auth.json" ]; then
+elif [ "${VIGO_SEED_AGENT:-0}" = 1 ] \
+        && [ -f "$owner_home/.local/share/opencode/auth.json" ]; then
     install -m 600 -o "$agent_user" -g staff \
         "$owner_home/.local/share/opencode/auth.json" \
         "$agent_home/.local/share/opencode/auth.json"
-    say "agent model credential seeded from the owner; a separate key is better"
+    say "agent model credential seeded because VIGO_SEED_AGENT=1; a separate key is better"
+else
+    say "note: no agent model credential; create ~/.config/vigo/agent-auth.json"
 fi
 if [ -f "$owner_home/.config/vigo/agent-gh-token" ]; then
     agent_token=$(cat "$owner_home/.config/vigo/agent-gh-token")
@@ -205,10 +208,13 @@ EOF
     chown "$agent_user":staff "$agent_home/.config/gh/hosts.yml"
     chmod 600 "$agent_home/.config/gh/hosts.yml"
     say "agent gh credential: its own token"
-elif [ -f "$owner_home/.config/gh/hosts.yml" ]; then
+elif [ "${VIGO_SEED_AGENT:-0}" = 1 ] \
+        && [ -f "$owner_home/.config/gh/hosts.yml" ]; then
     install -m 600 -o "$agent_user" -g staff \
         "$owner_home/.config/gh/hosts.yml" "$agent_home/.config/gh/hosts.yml"
-    say "agent gh credential seeded from the owner; a separate token is better"
+    say "agent gh credential seeded because VIGO_SEED_AGENT=1; a separate token is better"
+else
+    say "note: no agent gh token; create ~/.config/vigo/agent-gh-token"
 fi
 install -d -m 700 -o "$agent_user" -g staff "$agent_home/.ssh"
 install -m 644 -o "$agent_user" -g staff "$here/known_hosts" "$agent_home/.ssh/known_hosts"
