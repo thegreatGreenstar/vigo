@@ -69,7 +69,18 @@ say "created $group, made it $agent_user's primary group, so ~/Projects is writa
 
 chgrp -R "$group" "$projects"
 chmod -R g+rwX "$projects"
-say "gave $group write on $projects"
+
+# The agent may write projects, but not the hooks the owner's git runs.
+mkdir -p /usr/local/etc/vigo/empty-hooks
+chmod 755 /usr/local/etc/vigo/empty-hooks
+find "$projects" -type d -path '*/.git/hooks' -exec chmod 755 {} \; 2>/dev/null || true
+find "$projects" -type f -path '*/.git/hooks/*' -exec chmod 644 {} \; 2>/dev/null || true
+find "$projects" -type d -name .git -prune \
+    -exec /usr/bin/sudo -u "$owner" /usr/bin/git -C "{}/.." \
+    config core.hooksPath /usr/local/etc/vigo/empty-hooks \; 2>/dev/null || true
+find "$projects" -type d -name .git -prune \
+    -exec chmod 644 "{}/config" \; 2>/dev/null || true
+say "gave $group write on $projects, and kept it out of .git/hooks"
 
 chmod +a "$agent_user allow search" "$owner_home" 2>/dev/null \
     || say "note: the agent's search ACL already exists"
