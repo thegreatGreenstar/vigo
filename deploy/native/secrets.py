@@ -11,7 +11,7 @@ descriptors instead of the values, and passes those descriptors to the daemon.
 The descriptors are opened on unlinked files.  There is no path left, so no
 hardlink can find them, and the daemon closes each one after reading it.
 
-    secrets.py --config vigo.json --runtime vigo.native.json -- sandbox-exec ...
+    secrets.py --config vigo.json --runtime vigo.native.json -- VigoDaemon.app/... 
 
     secrets.py --config vigo.json --value token
 """
