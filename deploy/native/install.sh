@@ -18,6 +18,7 @@ agent_user=_vigo_agent
 daemon_home=/Users/$daemon_user
 agent_home=/Users/$agent_user
 apps=/usr/local/libexec/vigo
+etc=/usr/local/etc/vigo
 python=${VIGO_PYTHON:-/opt/homebrew/bin/python3.14}
 source_config=$owner_home/.config/vigo/vigo.json
 owner_checkout=${VIGO_CHECKOUT:-$owner_home/.local/share/vigo/checkout}
@@ -115,7 +116,7 @@ done
 say "daemon secrets written, 0600, owned by $daemon_user"
 
 /usr/bin/sudo -u "$owner" "$python" - "$source_config" \
-    "$daemon_home/.config/vigo/vigo.json" "$daemon_home/.config/vigo" <<'PY'
+    "$tmp/vigo.json" "$daemon_home/.config/vigo" <<'PY'
 import json, os, sys
 from urllib.parse import urlsplit
 source, target, secrets = sys.argv[1:4]
