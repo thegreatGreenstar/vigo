@@ -498,19 +498,27 @@ no container and no sandbox API. The boundary is POSIX permissions, launchd and
 a pf anchor.
 
 ```sh
-sudo deploy/native/setup-users.sh --apply
+sudo deploy/native/setup-users.sh --apply --move-projects
 sudo deploy/native/install.sh
+sudo deploy/native/share-data.sh
 sudo deploy/native/selftest.sh
 ```
+
+Projects live at `/Users/Shared/vigo/projects`, mode 2770, owned by you with
+group `vigoagent`. `--move-projects` moves `~/Projects` there and leaves a
+symlink, so your tools keep the old path. `install.sh` rewrites this device's
+`directory` to the real path, so the daemon and agent never traverse your home.
+Build caches live at `/Users/Shared/vigo/cache` and are group-writable.
+`share-data.sh` copies the Switch keys and the ScarletNX data into read-only
+roots.
 
 - `_vigo_daemon` is a role account (UID 495) and owns the daemon, its checkout,
   its settings, its state and its token. Its home is 0700. It has no SSH key and
   its checkout is read-only, so it cannot change its own code or reach the forge.
 - `_vigo_agent` is a role account (UID 496) and owns the agent's OpenCode home.
-  It has group write on `~/Projects`. Your home is 0700 with a search ACL only,
-  so it can traverse to Projects and the shared OpenCode install. It cannot list
-  your home, but it can read a world-readable file at a path it knows. That is a
-  documented limit, not a deny-by-default policy.
+  It has group write on `/Users/Shared/vigo/projects` and the cache root. It has
+  no search on your home. It reads the shared key and data copies through
+  `~/.switch` and `~/.local/share/scarletnx`, and cannot write them.
 - Neither can read your login Keychain or start a job as you. The daemon's token
   is a 0600 file in its home, not a Keychain item.
 - `install.sh` fills both homes, copies the daemon's checkout, rewrites its
@@ -523,8 +531,8 @@ login session, and there is no sudo rule and no privilege path to either. `vigo
 status` reads them without root. `vigo on` and `vigo off` ask sudo for the
 launchd call, because the system domain is root's.
 
-**Why not App Sandbox.** The agent must read and write `~/Projects`, and App
-Sandbox cannot reach an arbitrary directory without either a temporary-exception
+**Why not App Sandbox.** The agent must read and write the shared project root,
+and App Sandbox cannot reach an arbitrary directory without either a temporary-exception
 entitlement, which is a compatibility path rather than a supported one, or a
 user-consent bookmark that a headless service user cannot create. The maintained
 free boundary for this shape is the uid.
@@ -550,11 +558,13 @@ unreferenced pf stops Vigo instead of leaving it open. This is a port ceiling,
 not a destination allowlist. The agent can still reach any host on 443, DNS is
 allowed to any resolver on 53, and ICMP is outside the per-user match.
 
-**Limits.** Each job gets `HardResourceLimits` (files and processes), `Umask 077`,
-`ProcessType=Background` and `Nice`. The agent also gets `LowPriorityIO` and a
-private `TMPDIR`, so a build yields I/O to whatever is in front of you. Those
-bound resources, not files or network. The logs in `/Library/Logs/Vigo` are 0600
-root and append-only once installed.
+**Limits.** Each job gets `HardResourceLimits` (files and processes),
+`ProcessType=Background` and `Nice`. The daemon keeps `Umask 077`. The agent uses
+`Umask 002` so files it creates in the shared root and caches stay group-readable
+and group-writable. The agent also gets `LowPriorityIO` and a private `TMPDIR`,
+so a build yields I/O to whatever is in front of you. Those bound resources, not
+files or network. The logs in `/Library/Logs/Vigo` are 0600 root and append-only
+once installed.
 
 **Keys.** Each service generates its own ed25519 key, and `install.sh` prints the
 public half for you to add to VIGO-VI. Set `VIGO_REUSE_CONTAINER_KEY=1` to reuse
@@ -564,10 +574,19 @@ the old container key instead. The agent's gh token is read from
 `VIGO_SEED_AGENT=1` copies the owner's once, with a warning, for a one-machine
 trial.
 
+`share-data.sh` copies `prod.keys` and `title.keys` from `~/.switch` and mirrors
+`~/.local/share/scarletnx` into `/Users/Shared/vigo/switch` and
+`/Users/Shared/vigo/scarletnx`. The copies are 0640 or 2750, owned by you with
+group `vigoagent`, and read-only to the agent. The agent can read them, so a
+prompt injection or a malicious dependency can exfiltrate them over 443. Keep
+them out of the repository, the log and Discord. The redaction engine that will
+screen key material is not in this change.
+
 The uid boundary is DAC, not a sandbox. Root crosses it in one call, SIP is what
-protects the OS, and the agent can still read world-readable files, including
-files in your home at a path it knows. The agent can also write project code and
-build scripts that you may run. `.git/hooks` is kept out of its write set and
+protects the OS, and the agent can read world-readable files outside your home
+and the shared key and data copies. It cannot read your home, because it has no
+search ACL. The agent can also write project code and build scripts that you may
+run. `.git/hooks` is kept out of its write set and
 existing repositories point `core.hooksPath` at an empty root-owned directory,
 but a project you run is still a project you chose to trust. Do not call this a
 sandbox or claim it stops a determined local attacker.
@@ -581,8 +600,9 @@ mv ~/Library/LaunchAgents/dev.vigo.container.plist ~/Library/LaunchAgents/dev.vi
 mv ~/Library/LaunchAgents/dev.vigo.host-runner.plist ~/Library/LaunchAgents/dev.vigo.host-runner.plist.off
 mv ~/.config/vigo/vigo.json ~/.config/vigo/vigo.container.json
 cp ~/.config/vigo/vigo.host.json ~/.config/vigo/vigo.json
-sudo deploy/native/setup-users.sh --apply
+sudo deploy/native/setup-users.sh --apply --move-projects
 sudo deploy/native/install.sh
+sudo deploy/native/share-data.sh
 sudo deploy/native/selftest.sh
 ```
 
