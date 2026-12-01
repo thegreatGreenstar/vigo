@@ -7,6 +7,7 @@ The permission matrix itself needs the installed service users, so it lives in
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import unittest
@@ -27,6 +28,11 @@ class ScriptsTest(unittest.TestCase):
             self.assertTrue(path.exists(), name)
             done = subprocess.run([SH, "-n", str(path)], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, f"{name}: {done.stderr}")
+
+    @unittest.skipIf(os.name == "nt", "the executable bit is POSIX")
+    def test_each_script_is_executable(self):
+        for name in NAMES:
+            self.assertTrue(os.access(SCRIPTS / name, os.X_OK), name)
 
     def test_the_deprecated_sandbox_is_gone(self):
         text = "\n".join((SCRIPTS / name).read_text() for name in NAMES)
