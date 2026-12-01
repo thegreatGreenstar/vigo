@@ -58,5 +58,16 @@ denied "cannot write the owner's home" as_agent "echo x > $owner_home/.vigo-self
 denied "cannot read the owner's Keychain" as_agent \
     "test \"\$(/usr/bin/security find-generic-password -s vigo-token -w 2>/dev/null | wc -c)\" -gt 0"
 
+echo "egress"
+if /sbin/pfctl -s info >/dev/null 2>&1; then
+    if /sbin/pfctl -a vigo -sr 2>/dev/null | grep -q "_vigo_agent"; then
+        ok "pf anchor is loaded"
+    else
+        bad "pf anchor is missing"
+    fi
+else
+    bad "pf is not enabled"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

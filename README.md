@@ -523,10 +523,22 @@ entitlement, which is a compatibility path rather than a supported one, or a
 user-consent bookmark that a headless service user cannot create. The maintained
 free boundary for this shape is the uid.
 
-**What the uid does not cover.** The agent can read world-readable system files,
-and egress is not filtered. App Sandbox did not filter hosts either. A pf anchor
-against `user _vigo_agent` is the next step if you want egress control, and it
-is not in this change.
+**Egress.** A pf anchor matches the socket owner. The agent may reach TCP 22 and
+443 and DNS, and the daemon adds the local OpenCode ports 4096 and 4098. `install.sh`
+installs the anchor, appends the reference to `/etc/pf.conf` once (backup at
+`/etc/pf.conf.vigo-backup`), and loads `/Library/LaunchDaemons/com.vigo.pf.plist`
+to reload it at boot. pf is in-kernel, so the cost is a few comparisons per
+packet.
+
+**Keys.** Each service generates its own ed25519 key, and `install.sh` prints the
+public half for you to add to VIGO-VI. Set `VIGO_REUSE_CONTAINER_KEY=1` to reuse
+the old container key instead. The agent's gh token is read from
+`~/.config/vigo/agent-gh-token` when it exists, and its model auth from
+`~/.config/vigo/agent-auth.json`. Without those, the owner's are copied with a
+warning.
+
+The agent can still read world-readable system files. The uid is not a
+deny-by-default filesystem policy.
 
 **Moving from the container.**
 

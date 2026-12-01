@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Reload Vigo's egress anchor at boot.  It is a system daemon because pf needs
+  root, and it only runs the one script.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.vigo.pf</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/libexec/vigo/pf.sh</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/Vigo/pf.err</string>
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/Vigo/pf.out</string>
+</dict>
+</plist>

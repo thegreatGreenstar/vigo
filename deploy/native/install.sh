@@ -58,9 +58,24 @@ chown -R "$daemon_user":staff "$daemon_home/vigo"
 install -d -m 700 -o "$daemon_user" -g staff \
     "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/.ssh"
 
-install -m 600 -o "$daemon_user" -g staff \
-    "$owner_home/.ssh/vigo_container_ed25519" "$daemon_home/.ssh/vigo_ed25519" 2>/dev/null \
-    || say "note: no vigo_container_ed25519 to copy; /vigo upgrade will need a key"
+if [ "${VIGO_REUSE_CONTAINER_KEY:-0}" = 1 ] \
+        && [ -f "$owner_home/.ssh/vigo_container_ed25519" ]; then
+    install -m 600 -o "$daemon_user" -g staff \
+        "$owner_home/.ssh/vigo_container_ed25519" "$daemon_home/.ssh/vigo_ed25519"
+    [ -f "$owner_home/.ssh/vigo_container_ed25519.pub" ] && install -m 644 \
+        -o "$daemon_user" -g staff "$owner_home/.ssh/vigo_container_ed25519.pub" \
+        "$daemon_home/.ssh/vigo_ed25519.pub"
+    say "daemon key: reused the container key"
+else
+    if [ ! -f "$daemon_home/.ssh/vigo_ed25519" ]; then
+        /usr/bin/sudo -u "$daemon_user" /usr/bin/ssh-keygen -q -t ed25519 -N "" \
+            -C "vigo-daemon@$(hostname)" -f "$daemon_home/.ssh/vigo_ed25519"
+    fi
+    chown "$daemon_user":staff "$daemon_home/.ssh/vigo_ed25519"*
+    chmod 600 "$daemon_home/.ssh/vigo_ed25519"
+    say "daemon public key, add it to VIGO-VI:"
+    cat "$daemon_home/.ssh/vigo_ed25519.pub"
+fi
 
 tmp=$owner_home/.local/state/vigo/.native.$$
 rm -rf "$tmp"
@@ -148,22 +163,54 @@ if [ -f "$owner_home/.config/opencode/opencode.json" ]; then
         "$owner_home/.config/opencode/opencode.json" \
         "$agent_home/.config/opencode/opencode.json"
 fi
-if [ -f "$owner_home/.local/share/opencode/auth.json" ]; then
+if [ -f "$owner_home/.config/vigo/agent-auth.json" ]; then
+    install -m 600 -o "$agent_user" -g staff \
+        "$owner_home/.config/vigo/agent-auth.json" \
+        "$agent_home/.local/share/opencode/auth.json"
+    say "agent model credential: its own file"
+elif [ -f "$owner_home/.local/share/opencode/auth.json" ]; then
     install -m 600 -o "$agent_user" -g staff \
         "$owner_home/.local/share/opencode/auth.json" \
         "$agent_home/.local/share/opencode/auth.json"
-    say "agent model credential seeded; a separate key is better"
+    say "agent model credential seeded from the owner; a separate key is better"
 fi
-if [ -f "$owner_home/.config/gh/hosts.yml" ]; then
+if [ -f "$owner_home/.config/vigo/agent-gh-token" ]; then
+    agent_token=$(cat "$owner_home/.config/vigo/agent-gh-token")
+    cat > "$agent_home/.config/gh/hosts.yml" <<EOF
+github.com:
+    oauth_token: $agent_token
+    user: VIGO-VI
+    git_protocol: ssh
+EOF
+    chown "$agent_user":staff "$agent_home/.config/gh/hosts.yml"
+    chmod 600 "$agent_home/.config/gh/hosts.yml"
+    say "agent gh credential: its own token"
+elif [ -f "$owner_home/.config/gh/hosts.yml" ]; then
     install -m 600 -o "$agent_user" -g staff \
         "$owner_home/.config/gh/hosts.yml" "$agent_home/.config/gh/hosts.yml"
     say "agent gh credential seeded from the owner; a separate token is better"
 fi
 install -d -m 700 -o "$agent_user" -g staff "$agent_home/.ssh"
 install -m 644 -o "$agent_user" -g staff "$here/known_hosts" "$agent_home/.ssh/known_hosts"
-if [ -f "$owner_home/.ssh/vigo_container_ed25519" ]; then
+if [ "${VIGO_REUSE_CONTAINER_KEY:-0}" = 1 ] \
+        && [ -f "$owner_home/.ssh/vigo_container_ed25519" ]; then
     install -m 600 -o "$agent_user" -g staff \
         "$owner_home/.ssh/vigo_container_ed25519" "$agent_home/.ssh/vigo_ed25519"
+    [ -f "$owner_home/.ssh/vigo_container_ed25519.pub" ] && install -m 644 \
+        -o "$agent_user" -g staff "$owner_home/.ssh/vigo_container_ed25519.pub" \
+        "$agent_home/.ssh/vigo_ed25519.pub"
+    say "agent key: reused the container key"
+else
+    if [ ! -f "$agent_home/.ssh/vigo_ed25519" ]; then
+        /usr/bin/sudo -u "$agent_user" /usr/bin/ssh-keygen -q -t ed25519 -N "" \
+            -C "vigo-agent@$(hostname)" -f "$agent_home/.ssh/vigo_ed25519"
+    fi
+    chown "$agent_user":staff "$agent_home/.ssh/vigo_ed25519"*
+    chmod 600 "$agent_home/.ssh/vigo_ed25519"
+    say "agent public key, add it to VIGO-VI:"
+    cat "$agent_home/.ssh/vigo_ed25519.pub"
+fi
+if [ -f "$agent_home/.ssh/vigo_ed25519" ]; then
     cat > "$agent_home/.ssh/config" <<SSH
 Host github.com github-read github-write
     HostName github.com
@@ -196,4 +243,28 @@ for name in bot agent; do
         || say "note: bootstrap dev.vigo.$name as $owner when convenient"
 done
 say "loaded both jobs"
+
+# --- the egress ceiling -----------------------------------------------------
+install -m 755 "$here/pf.sh" "$apps/pf.sh"
+install -d -m 755 /etc/pf.anchors
+install -m 644 "$here/pf-vigo.conf" /etc/pf.anchors/vigo
+if ! grep -q 'anchor "vigo"' /etc/pf.conf; then
+    cp /etc/pf.conf /etc/pf.conf.vigo-backup
+    {
+        printf '\n# Vigo: egress ceiling for the two service users.\n'
+        printf 'anchor "vigo"\n'
+        printf 'load anchor "vigo" from "/etc/pf.anchors/vigo"\n'
+    } >> /etc/pf.conf
+    say "pf.conf: anchor added, backup at /etc/pf.conf.vigo-backup"
+fi
+install -d -m 755 /Library/Logs/Vigo
+install -m 644 "$here/com.vigo.pf.plist.in" /Library/LaunchDaemons/com.vigo.pf.plist
+launchctl bootout system/com.vigo.pf 2>/dev/null || true
+launchctl bootstrap system /Library/LaunchDaemons/com.vigo.pf.plist \
+    || say "note: the pf reload daemon did not load"
+/sbin/pfctl -f /etc/pf.conf
+/sbin/pfctl -a vigo -f /etc/pf.anchors/vigo
+/sbin/pfctl -E >/dev/null 2>&1 || true
+say "egress ceiling loaded: agent 22/443/53, daemon 22/443/4096/4098/53"
+
 say "prove the boundary with: sudo $apps/selftest.sh"
