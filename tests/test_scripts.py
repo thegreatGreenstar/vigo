@@ -14,7 +14,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 SCRIPTS = HERE / "deploy" / "native"
-NAMES = ("run.sh", "install.sh", "setup-users.sh", "selftest.sh", "upgrade.sh", "pf.sh")
+NAMES = ("run.sh", "install.sh", "setup-users.sh", "selftest.sh", "upgrade.sh",
+         "share-data.sh", "unpf.sh")
 SH = shutil.which("sh")
 
 
@@ -31,6 +32,12 @@ class ScriptsTest(unittest.TestCase):
         text = "\n".join((SCRIPTS / name).read_text() for name in NAMES)
         for word in ("sandbox-exec", "temporary-exception", "app-sandbox"):
             self.assertNotIn(word, text)
+
+    def test_the_installer_adds_no_pf_ruleset(self):
+        for name in ("install.sh", "run.sh"):
+            text = (SCRIPTS / name).read_text()
+            self.assertNotIn("pfctl -f", text, name)
+            self.assertNotIn('load anchor "vigo"', text, name)
 
     def test_the_two_service_users_are_named(self):
         run = (SCRIPTS / "run.sh").read_text()

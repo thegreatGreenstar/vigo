@@ -54,15 +54,11 @@ cache_canary=$cache/.vigo-selftest
 switch_canary=$switch/.vigo-selftest
 data_canary=$scarletnx/.vigo-selftest
 hook_canary=
-blocked_listener=
-owner_listener=
 
 cleanup() {
     rm -f "$daemon_canary" "$agent_canary" "$owner_canary" "$owner_world"
     rm -f "$project_canary" "$cache_canary" "$switch_canary" "$data_canary"
     [ -n "$hook_canary" ] && rm -f "$hook_canary"
-    [ -n "$blocked_listener" ] && kill "$blocked_listener" 2>/dev/null || true
-    [ -n "$owner_listener" ] && kill "$owner_listener" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -165,31 +161,12 @@ else
     printf 'note: no git repository under %s, so the hook check is skipped\n' "$projects"
 fi
 
-echo "egress"
-if /sbin/pfctl -s References 2>/dev/null | grep -Eq 'References[[:space:]]*:[[:space:]]*[1-9]'; then
-    ok "pf is enabled"
+echo "pf"
+if grep -q 'anchor "vigo"' /etc/pf.conf 2>/dev/null; then
+    bad "an old vigo pf anchor is still in /etc/pf.conf"
 else
-    bad "pf is not enabled"
+    ok "no vigo pf anchor in /etc/pf.conf"
 fi
-if /sbin/pfctl -a vigo -sr 2>/dev/null | grep -q "_vigo_agent"; then
-    ok "pf anchor is loaded"
-else
-    bad "pf anchor is missing"
-fi
-
-/usr/bin/nc -k -l 127.0.0.1 18080 >/dev/null 2>&1 &
-blocked_listener=$!
-/usr/bin/nc -k -l 127.0.0.1 18081 >/dev/null 2>&1 &
-owner_listener=$!
-sleep 0.3
-allowed "the blocked listener is up" /usr/bin/nc -z -w 1 127.0.0.1 18080
-allowed "the owner listener is up" /usr/bin/nc -z -w 1 127.0.0.1 18081
-denied "agent cannot reach a port outside its set" as_agent \
-    "/usr/bin/nc -z -w 1 127.0.0.1 18080"
-denied "daemon cannot reach a port outside its set" as_daemon \
-    "/usr/bin/nc -z -w 1 127.0.0.1 18081"
-allowed "agent resolves DNS" as_agent \
-    "/usr/bin/dscacheutil -q host -a name github.com | /usr/bin/grep -q ip_address"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

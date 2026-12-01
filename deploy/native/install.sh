@@ -291,6 +291,7 @@ for name in bot agent; do
         || say "note: system/dev.vigo.$name did not load"
 done
 for log in vigo.err vigo.out agent.err agent.out; do
+    chflags nouappend "/Library/Logs/Vigo/$log" 2>/dev/null || true
     touch "/Library/Logs/Vigo/$log"
     chown root:wheel "/Library/Logs/Vigo/$log"
     chmod 600 "/Library/Logs/Vigo/$log"
@@ -299,40 +300,17 @@ for log in vigo.err vigo.out agent.err agent.out; do
 done
 say "loaded both LaunchDaemons"
 
-# --- the egress ceiling -----------------------------------------------------
-install -m 755 "$here/pf.sh" "$apps/pf.sh"
-install -d -m 755 /etc/pf.anchors
-install -m 644 "$here/pf-vigo.conf" /etc/pf.anchors/vigo
-if ! grep -q 'anchor "vigo"' /etc/pf.conf; then
-    cp /etc/pf.conf /etc/pf.conf.vigo-backup
-    awk 'BEGIN { done = 0 }
-         /^anchor "com\.apple\/\*"/ && !done {
-             print "# Vigo: egress ceiling for the two service users."
-             print "anchor \"vigo\""
-             print "load anchor \"vigo\" from \"/etc/pf.anchors/vigo\""
-             done = 1
-         }
-         { print }' /etc/pf.conf > /etc/pf.conf.vigo-new
-    mv /etc/pf.conf.vigo-new /etc/pf.conf
-    chown root:wheel /etc/pf.conf
-    chmod 644 /etc/pf.conf
-    say "pf.conf: vigo anchor added before com.apple, backup at /etc/pf.conf.vigo-backup"
-fi
-install -m 644 "$here/dev.vigo.pf.plist.in" /Library/LaunchDaemons/dev.vigo.pf.plist
+# --- egress -----------------------------------------------------------------
+# macOS turns iCloud Private Relay off when any custom pf ruleset exists, even
+# one rule or an empty anchor.  Vigo installs none.  unpf.sh removes an old one.
+install -m 755 "$here/unpf.sh" "$apps/unpf.sh"
 launchctl bootout system/dev.vigo.pf 2>/dev/null || true
-launchctl bootstrap system /Library/LaunchDaemons/dev.vigo.pf.plist \
-    || say "note: the pf reload daemon did not load"
-grep -q 'anchor "vigo"' /etc/pf.conf \
-    || die "pf.conf does not reference the vigo anchor"
-/sbin/pfctl -f /etc/pf.conf
-/sbin/pfctl -a vigo -f /etc/pf.anchors/vigo
-/sbin/pfctl -E >/dev/null
-/sbin/pfctl -s References | grep -Eq 'References[[:space:]]*:[[:space:]]*[1-9]' \
-    || die "pf is loaded but not enabled"
-install -d -m 755 /Users/Shared/vigo
-boot=$(/usr/sbin/sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
-printf '%s\n' "$boot" > /Users/Shared/vigo/pf-ready
-chmod 644 /Users/Shared/vigo/pf-ready
-say "egress ceiling loaded: agent 22/443/53, daemon 22/443/4096/4098/53"
+mv /Library/LaunchDaemons/dev.vigo.pf.plist \
+    /Library/LaunchDaemons/dev.vigo.pf.plist.off 2>/dev/null || true
+rm -f /Users/Shared/vigo/pf-ready
+if grep -q 'anchor "vigo"' /etc/pf.conf 2>/dev/null; then
+    say "note: an old vigo pf anchor is still in /etc/pf.conf; run unpf.sh"
+fi
+say "no pf egress: custom rules disable iCloud Private Relay"
 
 say "prove the boundary with: sudo $apps/selftest.sh"

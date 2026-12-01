@@ -547,18 +547,14 @@ failed verification or a failed restart rolls back to the previous commit. The
 updater refuses when no allowed signers file exists. The `/vigo upgrade`
 command in Discord refuses on this install and names the local command.
 
-**Egress.** A pf anchor matches the socket owner. The agent may reach TCP 22 and
-443 and DNS. The daemon adds 443, DNS, its local OpenCode on loopback 4096, the
-peer's OpenCode on loopback or the tailnet 4096, and the peer on loopback or the
-tailnet 4098. Each service drops inbound outside those
-rules. `install.sh` installs the anchor, appends the reference to `/etc/pf.conf`
-once (backup at `/etc/pf.conf.vigo-backup`), and loads
-`/Library/LaunchDaemons/dev.vigo.pf.plist` at boot. The pf job writes a
-boot-scoped `/Users/Shared/vigo/pf-ready` only after `pfctl` reports a non-zero
-reference count, and both services refuse to start without it, so a disabled or
-unreferenced pf stops Vigo instead of leaving it open. This is a port ceiling,
-not a destination allowlist. The agent can still reach any host on 443, DNS is
-allowed to any resolver on 53, and ICMP is outside the per-user match.
+**Egress.** Vigo installs no pf ruleset. macOS turns iCloud Private Relay off
+when any custom pf ruleset exists, even one rule or an empty anchor, so a pf
+ceiling cannot coexist with relay. The uid boundary is the containment. The
+agent can reach any host on 22, 443 and DNS, and the daemon can reach Discord,
+the local OpenCode and the peer. Enforced egress is future work through a
+Network Extension, which needs an Apple entitlement and a signed system
+extension. `unpf.sh` removes an old pf experiment and restores the stock
+ruleset.
 
 **Limits.** Each job gets `HardResourceLimits` (files and processes),
 `ProcessType=Background` and `Nice`. The daemon keeps `Umask 077`. The agent uses
@@ -590,8 +586,10 @@ and the shared key and data copies. It cannot read your home, because it has no
 search ACL. The agent can also write project code and build scripts that you may
 run. `.git/hooks` is kept out of its write set and
 existing repositories point `core.hooksPath` at an empty root-owned directory,
-but a project you run is still a project you chose to trust. Do not call this a
-sandbox or claim it stops a determined local attacker.
+but a project you run is still a project you chose to trust. There is no egress
+filter, and the agent can read the shared key copy, so a prompt injection can
+exfiltrate it over 443. Keep the keys out of the repository, the log and Discord.
+Do not call this a sandbox or claim it stops a determined local attacker.
 
 **Moving from the container.**
 
