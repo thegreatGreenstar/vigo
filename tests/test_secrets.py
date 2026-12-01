@@ -43,7 +43,8 @@ class SecretResolverTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertNotIn("test-password", done.stdout + done.stderr)
             self.assertEqual(out.read_text().strip(), "test-password")
-            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
 
 
 if __name__ == "__main__":
