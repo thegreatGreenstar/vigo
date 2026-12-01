@@ -150,17 +150,26 @@ install -m 600 -o "$agent_user" -g staff "$tmp/password" \
 rm -rf "$tmp"
 
 bind=$(/usr/bin/sudo -u "$owner" "$python" - "$source_config" <<'PY'
-import json, sys
+import ipaddress, json, socket, sys
 from urllib.parse import urlsplit
 with open(sys.argv[1], encoding="utf-8") as handle:
     data = json.load(handle)
 name = data.get("device")
+host = "127.0.0.1"
 for entry in data.get("devices", []):
     if entry.get("name") == name:
-        print(urlsplit(entry.get("url", "")).hostname or "127.0.0.1")
+        host = urlsplit(entry.get("url", "")).hostname or "127.0.0.1"
         break
-else:
-    print("127.0.0.1")
+try:
+    infos = socket.getaddrinfo(host, None)
+except OSError:
+    raise SystemExit(f"vigo: cannot resolve the agent bind {host!r}")
+tailnet = ipaddress.ip_network("100.64.0.0/10")
+for info in infos:
+    address = ipaddress.ip_address(info[4][0])
+    if not (address.is_loopback or address in tailnet):
+        raise SystemExit(f"vigo: the agent bind {host!r} is not loopback or the tailnet")
+print(host)
 PY
 )
 cat > "$agent_home/.config/vigo/agent.json" <<EOF

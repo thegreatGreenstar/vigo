@@ -35,6 +35,26 @@ except Exception:
 PY
 }
 
+allowed_bind() {
+    "$python" - "$1" <<'PY'
+import ipaddress, socket, sys
+
+host = sys.argv[1]
+try:
+    infos = socket.getaddrinfo(host, None)
+except OSError:
+    raise SystemExit(1)
+tailnet = ipaddress.ip_network("100.64.0.0/10")
+for info in infos:
+    try:
+        address = ipaddress.ip_address(info[4][0])
+    except ValueError:
+        raise SystemExit(1)
+    if not (address.is_loopback or address in tailnet):
+        raise SystemExit(1)
+PY
+}
+
 [ -x "$python" ] || die "$python is not executable"
 
 pf_flag=${VIGO_PF_FLAG:-/Users/Shared/vigo/pf-ready}
@@ -80,6 +100,7 @@ agent)
     password_file=$home/.config/vigo/agent-password
     [ -f "$config" ] || die "$config is missing"
     bind=$(json_value "$config" bind) || die "$config has no 'bind'"
+    allowed_bind "$bind" || die "the agent bind must be loopback or the tailnet, not '$bind'"
     port=$(json_value "$config" port) || port=4096
     [ -r "$password_file" ] || die "$password_file is not readable"
     password=$(cat "$password_file")
