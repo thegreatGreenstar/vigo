@@ -277,9 +277,17 @@ install -m 644 "$here/dev.vigo.pf.plist.in" /Library/LaunchDaemons/dev.vigo.pf.p
 launchctl bootout system/dev.vigo.pf 2>/dev/null || true
 launchctl bootstrap system /Library/LaunchDaemons/dev.vigo.pf.plist \
     || say "note: the pf reload daemon did not load"
+grep -q 'anchor "vigo"' /etc/pf.conf \
+    || die "pf.conf does not reference the vigo anchor"
 /sbin/pfctl -f /etc/pf.conf
 /sbin/pfctl -a vigo -f /etc/pf.anchors/vigo
-/sbin/pfctl -E >/dev/null 2>&1 || true
+/sbin/pfctl -E >/dev/null
+/sbin/pfctl -s References | grep -q 'References: [1-9]' \
+    || die "pf is loaded but not enabled"
+install -d -m 755 /Users/Shared/vigo
+boot=$(/usr/sbin/sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
+printf '%s\n' "$boot" > /Users/Shared/vigo/pf-ready
+chmod 644 /Users/Shared/vigo/pf-ready
 say "egress ceiling loaded: agent 22/443/53, daemon 22/443/4096/4098/53"
 
 say "prove the boundary with: sudo $apps/selftest.sh"

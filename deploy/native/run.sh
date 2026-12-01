@@ -37,6 +37,11 @@ PY
 
 [ -x "$python" ] || die "$python is not executable"
 
+pf_flag=${VIGO_PF_FLAG:-/Users/Shared/vigo/pf-ready}
+boot=$(/usr/sbin/sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
+[ "$(cat "$pf_flag" 2>/dev/null || true)" = "$boot" ] \
+    || die "pf is not ready for this boot ($pf_flag); run the pf job"
+
 case "$role" in
 daemon)
     home=${HOME:?}
