@@ -550,8 +550,8 @@ command in Discord refuses on this install and names the local command.
 **Egress.** Vigo installs no pf ruleset. macOS turns iCloud Private Relay off
 when any custom pf ruleset exists, even one rule or an empty anchor, so a pf
 ceiling cannot coexist with relay. The uid boundary is the containment. The
-agent can reach any host on 22, 443 and DNS, and the daemon can reach Discord,
-the local OpenCode and the peer. Enforced egress is future work through a
+agent can reach any host on any port, and the daemon can reach Discord, the
+local OpenCode and the peer. Enforced egress is future work through a
 Network Extension, which needs an Apple entitlement and a signed system
 extension. `unpf.sh` removes an old pf experiment and restores the stock
 ruleset.
