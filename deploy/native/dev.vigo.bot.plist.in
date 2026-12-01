@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The daemon, as _vigo_daemon.
-
-  The job belongs to the owner's launchd session, so `vigo on` and `vigo off`
-  work without root.  sudo is passwordless for exactly this one command, and
-  the process it starts owns its home, its checkout and its state.
+  The daemon, as _vigo_daemon, from boot.  A LaunchDaemon with UserName needs
+  no login session and no sudo, so there is no privilege path to reach it.
 -->
 <plist version="1.0">
 <dict>
@@ -12,14 +9,20 @@
     <string>dev.vigo.bot</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/bin/sudo</string>
-        <string>-n</string>
-        <string>-H</string>
-        <string>-u</string>
-        <string>_vigo_daemon</string>
         <string>/usr/local/libexec/vigo/run.sh</string>
         <string>daemon</string>
     </array>
+    <key>UserName</key>
+    <string>_vigo_daemon</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>/Users/_vigo_daemon</string>
+        <key>TMPDIR</key>
+        <string>/Users/_vigo_daemon/tmp</string>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
@@ -28,6 +31,9 @@
     <integer>10</integer>
     <key>ProcessType</key>
     <string>Background</string>
+    <!-- 63 decimal is 077: new files belong to the service alone. -->
+    <key>Umask</key>
+    <integer>63</integer>
     <key>Nice</key>
     <integer>5</integer>
     <key>HardResourceLimits</key>
@@ -38,8 +44,8 @@
         <integer>512</integer>
     </dict>
     <key>StandardErrorPath</key>
-    <string>__OWNER_HOME__/.local/state/vigo/vigo.err</string>
+    <string>/Library/Logs/Vigo/vigo.err</string>
     <key>StandardOutPath</key>
-    <string>__OWNER_HOME__/.local/state/vigo/vigo.out</string>
+    <string>/Library/Logs/Vigo/vigo.out</string>
 </dict>
 </plist>

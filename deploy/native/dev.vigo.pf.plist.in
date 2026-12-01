@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Reload Vigo's egress anchor at boot.  It is a system daemon because pf needs
-  root, and it only runs the one script.
+  Reload Vigo's egress anchor at boot and enable pf.  Root only, because pf is.
 -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.vigo.pf</string>
+    <string>dev.vigo.pf</string>
     <key>ProgramArguments</key>
     <array>
         <string>/usr/local/libexec/vigo/pf.sh</string>

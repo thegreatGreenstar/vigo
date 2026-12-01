@@ -91,7 +91,6 @@ agent)
     [ -f "$config" ] || die "$config is missing"
     bind=$(json_value "$config" bind) || die "$config has no 'bind'"
     port=$(json_value "$config" port) || port=4096
-    owner_home=$(json_value "$config" ownerHome) || die "$config has no 'ownerHome'"
     [ -r "$password_file" ] || die "$password_file is not readable"
     password=$(cat "$password_file")
     [ -n "$password" ] || die "$password_file is empty"
@@ -104,7 +103,7 @@ agent)
     cap_pid=$!
     trap 'kill "$cap_pid" 2>/dev/null || true' EXIT INT TERM
 
-    exec "$owner_home/.opencode/bin/opencode" serve \
+    exec "$apps/opencode" serve \
         --hostname "$bind" --port "$port"
     ;;
 *)

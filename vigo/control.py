@@ -52,6 +52,8 @@ def _agents_dir(home: Path | None = None) -> Path:
 
 def backend(home: Path | None = None) -> str:
     """Which supervisor owns Vigo here: native, container, systemd, or none."""
+    if Path("/Library/LaunchDaemons/dev.vigo.bot.plist").exists():
+        return "native"
     agents = _agents_dir(home)
     if (agents / "dev.vigo.bot.plist").exists():
         return "native"
@@ -79,25 +81,34 @@ def launchd_state(label: str) -> tuple[bool, int | None]:
     """Whether the job is loaded, and its pid when it is running."""
     if sys.platform != "darwin":
         return (False, None)
-    done = subprocess.run(
-        ["launchctl", "print", f"gui/{os.getuid()}/{label}"],
-        capture_output=True, text=True,
-    )
-    if done.returncode != 0:
-        return (False, None)
-    pid: int | None = None
-    for line in done.stdout.splitlines():
-        text = line.strip()
-        if text.startswith("pid = "):
-            try:
-                pid = int(text.split("=", 1)[1].strip())
-            except ValueError:
-                pid = None
-    return (True, pid)
+    for domain in (f"system/{label}", f"gui/{os.getuid()}/{label}"):
+        done = subprocess.run(
+            ["launchctl", "print", domain],
+            capture_output=True, text=True,
+        )
+        if done.returncode != 0:
+            continue
+        pid: int | None = None
+        for line in done.stdout.splitlines():
+            text = line.strip()
+            if text.startswith("pid = "):
+                try:
+                    pid = int(text.split("=", 1)[1].strip())
+                except ValueError:
+                    pid = None
+        return (True, pid)
+    return (False, None)
 
 
 def _plist(label: str, home: Path | None = None) -> Path:
+    system = Path("/Library/LaunchDaemons") / f"{label}.plist"
+    if system.exists():
+        return system
     return _agents_dir(home) / f"{label}.plist"
+
+
+def _system_domain(label: str) -> bool:
+    return (Path("/Library/LaunchDaemons") / f"{label}.plist").exists()
 
 
 def _start_jobs(name: str, home: Path | None = None) -> int:
@@ -109,18 +120,20 @@ def _start_jobs(name: str, home: Path | None = None) -> int:
                 if not path.exists():
                     log.error(f"on: {path} is missing; run deploy/native/install.sh")
                     return 2
-                done = subprocess.run(
-                    ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)],
-                    capture_output=True, text=True,
-                )
+                if _system_domain(label):
+                    command = ["sudo", "launchctl", "bootstrap", "system", str(path)]
+                else:
+                    command = ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)]
+                done = subprocess.run(command, capture_output=True, text=True)
                 if done.returncode != 0:
                     log.error(f"on: {label} did not start ({done.stderr.strip()})")
                     return 1
             elif pid is None:
-                subprocess.run(
-                    ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"],
-                    capture_output=True,
-                )
+                if _system_domain(label):
+                    command = ["sudo", "launchctl", "kickstart", "-k", f"system/{label}"]
+                else:
+                    command = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"]
+                subprocess.run(command, capture_output=True)
         return 0
     if name == "systemd":
         if subprocess.run(["systemctl", "--user", "start", "vigo.service"]).returncode != 0:
@@ -134,10 +147,11 @@ def _start_jobs(name: str, home: Path | None = None) -> int:
 def _stop_jobs(name: str) -> int:
     if sys.platform == "darwin":
         for label in labels(name):
-            subprocess.run(
-                ["launchctl", "bootout", f"gui/{os.getuid()}/{label}"],
-                capture_output=True,
-            )
+            if _system_domain(label):
+                command = ["sudo", "launchctl", "bootout", f"system/{label}"]
+            else:
+                command = ["launchctl", "bootout", f"gui/{os.getuid()}/{label}"]
+            subprocess.run(command, capture_output=True)
         return 0
     if name == "systemd":
         subprocess.run(["systemctl", "--user", "stop", "vigo.service"], capture_output=True)

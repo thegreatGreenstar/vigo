@@ -514,8 +514,10 @@ sudo deploy/native/selftest.sh
   settings to files it owns, seeds the agent's OpenCode and gh credentials, and
   loads both LaunchAgents. `selftest.sh` proves the boundary as each user.
 
-Both jobs are LaunchAgents in your session, so `vigo on` and `vigo off` need no
-root. Each runs through one passwordless sudo rule for exactly its own script.
+Both jobs are LaunchDaemons with `UserName`, so they start at boot, need no
+login session, and there is no sudo rule and no privilege path to either. `vigo
+status` reads them without root. `vigo on` and `vigo off` ask sudo for the
+launchd call, because the system domain is root's.
 
 **Why not App Sandbox.** The agent must read and write `~/Projects`, and App
 Sandbox cannot reach an arbitrary directory without either a temporary-exception
@@ -529,6 +531,11 @@ installs the anchor, appends the reference to `/etc/pf.conf` once (backup at
 `/etc/pf.conf.vigo-backup`), and loads `/Library/LaunchDaemons/com.vigo.pf.plist`
 to reload it at boot. pf is in-kernel, so the cost is a few comparisons per
 packet.
+
+**Limits.** Each job gets `HardResourceLimits` (files and processes), `Umask 077`,
+`ProcessType=Background` and `Nice`. The agent also gets `LowPriorityIO` and a
+private `TMPDIR`, so a build yields I/O to whatever is in front of you. The logs
+in `/Library/Logs/Vigo` are append-only once installed.
 
 **Keys.** Each service generates its own ed25519 key, and `install.sh` prints the
 public half for you to add to VIGO-VI. Set `VIGO_REUSE_CONTAINER_KEY=1` to reuse

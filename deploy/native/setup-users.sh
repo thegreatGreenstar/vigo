@@ -38,6 +38,7 @@ for user in "$daemon_user" "$agent_user"; do
         sysadminctl -addUser "$user" -fullName "Vigo ${user#_vigo_}" \
             -shell /usr/bin/false -home "/Users/$user" -password -
     fi
+    dscl . -create "/Users/$user" IsHidden 1
     mkdir -p "/Users/$user"
     chown "$user":staff "/Users/$user"
     chmod 700 "/Users/$user"
@@ -45,7 +46,10 @@ done
 
 dseditgroup -o create "$group" >/dev/null 2>&1 || true
 dseditgroup -o edit -a "$agent_user" -t user "$group"
-say "created $group and added $agent_user"
+gid=$(dscl . -read "/Groups/$group" PrimaryGroupID | awk '{print $2}')
+dscl . -create "/Users/$agent_user" PrimaryGroupID "$gid"
+chown -R "$agent_user":"$group" "/Users/$agent_user"
+say "created $group, made it $agent_user's primary group, so ~/Projects is writable"
 
 chgrp -R "$group" "$projects"
 chmod -R g+rwX "$projects"
@@ -62,11 +66,3 @@ chown "$owner":staff /Users/Shared/vigo/paused
 chmod 644 /Users/Shared/vigo/paused
 say "pause flag: /Users/Shared/vigo/paused"
 
-mkdir -p /etc/sudoers.d
-cat > /etc/sudoers.d/vigo <<EOF
-$owner ALL=($daemon_user) NOPASSWD: $apps/run.sh daemon
-$owner ALL=($agent_user) NOPASSWD: $apps/run.sh agent
-EOF
-chmod 440 /etc/sudoers.d/vigo
-visudo -c -q || die "the sudoers rule is invalid"
-say "sudoers: $owner may run each service, and nothing else, as its own user"

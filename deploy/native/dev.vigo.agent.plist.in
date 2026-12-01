@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The agent, as _vigo_agent.
-
-  The owner's launchd session starts it, so the control command needs no root.
-  sudo is passwordless for exactly this one script, from /etc/sudoers.d/vigo.
-  The agent's home is 0700 to it.  It can search the owner's home and write
-  ~/Projects through a group, and nothing else in the owner's files.
+  The agent, as _vigo_agent, from boot.  Its primary group is vigoagent, which
+  is the group on ~/Projects.  No login session and no sudo.
 -->
 <plist version="1.0">
 <dict>
@@ -13,14 +9,20 @@
     <string>dev.vigo.agent</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/bin/sudo</string>
-        <string>-n</string>
-        <string>-H</string>
-        <string>-u</string>
-        <string>_vigo_agent</string>
         <string>/usr/local/libexec/vigo/run.sh</string>
         <string>agent</string>
     </array>
+    <key>UserName</key>
+    <string>_vigo_agent</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>/Users/_vigo_agent</string>
+        <key>TMPDIR</key>
+        <string>/Users/_vigo_agent/tmp</string>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
@@ -29,8 +31,13 @@
     <integer>10</integer>
     <key>ProcessType</key>
     <string>Background</string>
+    <!-- 63 decimal is 077: new files belong to the service alone. -->
+    <key>Umask</key>
+    <integer>63</integer>
     <key>Nice</key>
     <integer>10</integer>
+    <key>LowPriorityIO</key>
+    <true/>
     <key>HardResourceLimits</key>
     <dict>
         <key>NumberOfFiles</key>
@@ -39,8 +46,8 @@
         <integer>3072</integer>
     </dict>
     <key>StandardErrorPath</key>
-    <string>__OWNER_HOME__/.local/state/vigo/agent.err</string>
+    <string>/Library/Logs/Vigo/agent.err</string>
     <key>StandardOutPath</key>
-    <string>__OWNER_HOME__/.local/state/vigo/agent.out</string>
+    <string>/Library/Logs/Vigo/agent.out</string>
 </dict>
 </plist>

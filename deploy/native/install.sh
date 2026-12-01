@@ -49,6 +49,11 @@ install -m 755 "$here/secrets.py" "$apps/secrets.py"
 install -m 755 "$here/selftest.sh" "$apps/selftest.sh"
 install -m 644 "$here/known_hosts" "$apps/known_hosts"
 install -m 644 "$repo/vigo/cap.py" "$apps/cap.py"
+if [ -x "$owner_home/.opencode/bin/opencode" ]; then
+    install -m 755 "$owner_home/.opencode/bin/opencode" "$apps/opencode"
+else
+    say "note: no opencode binary to copy; the agent will not start"
+fi
 say "installed the wrappers in $apps"
 
 # --- the daemon -------------------------------------------------------------
@@ -56,7 +61,8 @@ install -d -m 700 -o "$daemon_user" -g staff "$daemon_home/vigo"
 cp -R "$owner_checkout/." "$daemon_home/vigo/"
 chown -R "$daemon_user":staff "$daemon_home/vigo"
 install -d -m 700 -o "$daemon_user" -g staff \
-    "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/.ssh"
+    "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/.ssh" \
+    "$daemon_home/tmp"
 
 if [ "${VIGO_REUSE_CONTAINER_KEY:-0}" = 1 ] \
         && [ -f "$owner_home/.ssh/vigo_container_ed25519" ]; then
@@ -126,7 +132,7 @@ say "daemon settings rewritten to files it owns"
 install -d -m 700 -o "$agent_user" -g staff \
     "$agent_home/.config/vigo" "$agent_home/.config/opencode" \
     "$agent_home/.config/gh" "$agent_home/.local/share/opencode" \
-    "$agent_home/.local/state" "$agent_home/.cache"
+    "$agent_home/.local/state" "$agent_home/.cache" "$agent_home/tmp"
 
 tmp=$owner_home/.local/state/vigo/.native-agent.$$
 rm -rf "$tmp"
@@ -153,7 +159,7 @@ else:
 PY
 )
 cat > "$agent_home/.config/vigo/agent.json" <<EOF
-{"bind": "$bind", "port": 4096, "ownerHome": "$owner_home"}
+{"bind": "$bind", "port": 4096}
 EOF
 chown "$agent_user":staff "$agent_home/.config/vigo/agent.json"
 chmod 600 "$agent_home/.config/vigo/agent.json"
@@ -228,21 +234,20 @@ fi
 say "agent home filled (bind $bind)"
 
 # --- the jobs ---------------------------------------------------------------
+install -d -m 755 /Library/Logs/Vigo
 for name in bot agent; do
-    sed -e "s|__OWNER_HOME__|$owner_home|g" \
-        "$here/dev.vigo.$name.plist.in" \
-        > "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist"
-    chown "$owner":staff "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist"
-    chmod 644 "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist"
+    install -m 644 "$here/dev.vigo.$name.plist.in" \
+        "/Library/LaunchDaemons/dev.vigo.$name.plist"
+    launchctl bootout "system/dev.vigo.$name" 2>/dev/null || true
+    launchctl bootstrap system "/Library/LaunchDaemons/dev.vigo.$name.plist" \
+        || say "note: system/dev.vigo.$name did not load"
 done
-
-for name in bot agent; do
-    launchctl bootout "gui/$uid/dev.vigo.$name" 2>/dev/null || true
-    launchctl asuser "$uid" launchctl bootstrap "gui/$uid" \
-        "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist" \
-        || say "note: bootstrap dev.vigo.$name as $owner when convenient"
+for log in vigo.err vigo.out agent.err agent.out; do
+    touch "/Library/Logs/Vigo/$log"
+    chflags uappend "/Library/Logs/Vigo/$log" 2>/dev/null \
+        || say "note: $log is not append-only (clear it with chflags nouappend)"
 done
-say "loaded both jobs"
+say "loaded both LaunchDaemons"
 
 # --- the egress ceiling -----------------------------------------------------
 install -m 755 "$here/pf.sh" "$apps/pf.sh"
@@ -250,17 +255,22 @@ install -d -m 755 /etc/pf.anchors
 install -m 644 "$here/pf-vigo.conf" /etc/pf.anchors/vigo
 if ! grep -q 'anchor "vigo"' /etc/pf.conf; then
     cp /etc/pf.conf /etc/pf.conf.vigo-backup
-    {
-        printf '\n# Vigo: egress ceiling for the two service users.\n'
-        printf 'anchor "vigo"\n'
-        printf 'load anchor "vigo" from "/etc/pf.anchors/vigo"\n'
-    } >> /etc/pf.conf
-    say "pf.conf: anchor added, backup at /etc/pf.conf.vigo-backup"
+    awk 'BEGIN { done = 0 }
+         /^anchor "com\.apple\/\*"/ && !done {
+             print "# Vigo: egress ceiling for the two service users."
+             print "anchor \"vigo\""
+             print "load anchor \"vigo\" from \"/etc/pf.anchors/vigo\""
+             done = 1
+         }
+         { print }' /etc/pf.conf > /etc/pf.conf.vigo-new
+    mv /etc/pf.conf.vigo-new /etc/pf.conf
+    chown root:wheel /etc/pf.conf
+    chmod 644 /etc/pf.conf
+    say "pf.conf: vigo anchor added before com.apple, backup at /etc/pf.conf.vigo-backup"
 fi
-install -d -m 755 /Library/Logs/Vigo
-install -m 644 "$here/com.vigo.pf.plist.in" /Library/LaunchDaemons/com.vigo.pf.plist
-launchctl bootout system/com.vigo.pf 2>/dev/null || true
-launchctl bootstrap system /Library/LaunchDaemons/com.vigo.pf.plist \
+install -m 644 "$here/dev.vigo.pf.plist.in" /Library/LaunchDaemons/dev.vigo.pf.plist
+launchctl bootout system/dev.vigo.pf 2>/dev/null || true
+launchctl bootstrap system /Library/LaunchDaemons/dev.vigo.pf.plist \
     || say "note: the pf reload daemon did not load"
 /sbin/pfctl -f /etc/pf.conf
 /sbin/pfctl -a vigo -f /etc/pf.anchors/vigo
