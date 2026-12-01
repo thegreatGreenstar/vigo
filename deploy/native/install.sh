@@ -116,10 +116,24 @@ say "daemon secrets written, 0600, owned by $daemon_user"
 
 /usr/bin/sudo -u "$owner" "$python" - "$source_config" \
     "$daemon_home/.config/vigo/vigo.json" "$daemon_home/.config/vigo" <<'PY'
-import json, sys
+import json, os, sys
 source, target, secrets = sys.argv[1:4]
 with open(source, encoding="utf-8") as handle:
     data = json.load(handle)
+root = os.path.realpath("/Users/Shared/vigo/projects")
+name = data.get("device")
+for entry in data.get("devices", []):
+    if entry.get("name") == name:
+        directory = os.path.realpath(entry.get("directory", ""))
+        if directory != root and not directory.startswith(root + os.sep):
+            raise SystemExit(
+                f"vigo: {name!r} directory {entry.get('directory')!r} "
+                f"is not under {root}"
+            )
+        entry["directory"] = directory
+        break
+else:
+    raise SystemExit(f"vigo: the device {name!r} is not in devices")
 for key in ("token", "tokenFile", "tokenCommand"):
     data.pop(key, None)
 for key in ("password", "passwordFile", "passwordCommand"):
