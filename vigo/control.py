@@ -28,8 +28,7 @@ NATIVE_LABELS = ("dev.vigo.agent", "dev.vigo.bot")
 CONTAINER_LABELS = ("dev.vigo.container",)
 AGENT_LABEL = "dev.vigo.agent"
 
-# A game gets the rest.  The cap reads the paused flag and lowers the agent on
-# its own; taskpolicy only makes the change immediate.
+# A game gets the rest.  The cap reads the paused flag and lowers the agent.
 AGENT_CPU = 65
 AGENT_CPU_PAUSED = 35
 DAEMON_CPU = 5
@@ -158,21 +157,6 @@ def _client(settings: configuration.Config) -> PeerClient:
     return PeerClient(peer_url(settings), settings.password)
 
 
-def _qos(paused: bool) -> None:
-    """Yield to a foreground game at once, besides the CPU cap."""
-    if sys.platform != "darwin":
-        return
-    loaded, pid = launchd_state(AGENT_LABEL)
-    if not loaded or pid is None:
-        return
-    if paused:
-        subprocess.run(["/usr/sbin/taskpolicy", "-b", "-p", str(pid)], capture_output=True)
-        subprocess.run(["/usr/bin/renice", "20", "-p", str(pid)], capture_output=True)
-    else:
-        subprocess.run(["/usr/sbin/taskpolicy", "-c", "utility", "-p", str(pid)], capture_output=True)
-        subprocess.run(["/usr/bin/renice", "10", "-p", str(pid)], capture_output=True)
-
-
 def _cpu(pid: int) -> str:
     done = subprocess.run(
         ["ps", "-o", "%cpu=", "-p", str(pid)], capture_output=True, text=True,
@@ -191,7 +175,6 @@ def pause(settings: configuration.Config) -> int:
         log.error(f"pause: the daemon did not answer ({error}); is it running?")
         return 1
     _set_flag(True)
-    _qos(True)
     log.info(f"pause: new questions are refused; the agent is held to {AGENT_CPU_PAUSED}%")
     return 0
 
@@ -206,7 +189,6 @@ def resume(settings: configuration.Config) -> int:
         log.error(f"resume: the daemon did not answer ({error}); is it running?")
         return 1
     _set_flag(False)
-    _qos(False)
     log.info(f"resume: questions are accepted again; the agent is back to {AGENT_CPU}%")
     return 0
 

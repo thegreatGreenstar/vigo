@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The daemon, as the owner, under App Sandbox.  run.sh is outside the sandbox
-  and execs the signed launcher, which applies it.
+  The daemon, as _vigo_daemon.
+
+  The job belongs to the owner's launchd session, so `vigo on` and `vigo off`
+  work without root.  sudo is passwordless for exactly this one command, and
+  the process it starts owns its home, its checkout and its state.
 -->
 <plist version="1.0">
 <dict>
@@ -9,14 +12,14 @@
     <string>dev.vigo.bot</string>
     <key>ProgramArguments</key>
     <array>
+        <string>/usr/bin/sudo</string>
+        <string>-n</string>
+        <string>-H</string>
+        <string>-u</string>
+        <string>_vigo_daemon</string>
         <string>/usr/local/libexec/vigo/run.sh</string>
         <string>daemon</string>
     </array>
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>PATH</key>
-        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
@@ -27,6 +30,13 @@
     <string>Background</string>
     <key>Nice</key>
     <integer>5</integer>
+    <key>HardResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>4096</integer>
+        <key>NumberOfProcesses</key>
+        <integer>512</integer>
+    </dict>
     <key>StandardErrorPath</key>
     <string>__OWNER_HOME__/.local/state/vigo/vigo.err</string>
     <key>StandardOutPath</key>

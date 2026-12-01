@@ -491,61 +491,44 @@ password and nothing runs before your Keychain is unlocked.
 Both restart themselves after a crash, which matters at login: the container binds the tailnet address, so it exits
 until Tailscale is up, and systemd simply tries again.
 
-### Running natively under App Sandbox on macOS
+### Running natively with two service users on macOS
 
-`deploy/native/` runs the daemon and a second OpenCode under App Sandbox, Apple's
-maintained sandbox, with no VM and no Linux layer. On an M-series Mac the podman
-machine idles at 6.2 W above the baseline, measured with no containers running.
-The native pair adds no measurable idle draw: the daemon is about 35 MB and 0.0%
-CPU.
-
-App Sandbox is applied from the signature of a small launcher, ad-hoc signed, so
-no Developer ID and no provisioning profile are needed. The agent also runs as a
-dedicated uid, `_vigo_agent`, so `security` cannot read your login Keychain and a
-job it starts belongs to the agent, not to you.
+`deploy/native/` runs the daemon and the agent as two service users, with no VM,
+no container and no sandbox API. The boundary is POSIX permissions and launchd,
+both shipped with macOS and covered by its security updates.
 
 ```sh
-sudo deploy/native/setup-agent-user.sh --apply   # once: the uid, the group, the sudo rule
-sudo deploy/native/install.sh                    # build, sign, seed, load both jobs
-deploy/native/selftest.sh                        # prove the denies
+sudo deploy/native/setup-users.sh --apply
+sudo deploy/native/install.sh
+sudo deploy/native/selftest.sh
 ```
 
-The first grants `_vigo_agent` group write on `~/Projects` and search on your
-home, so it can reach Projects and the read-only OpenCode install and nothing
-else. The second builds and signs the launchers in `/usr/local/libexec/vigo`,
-seeds the agent's app container, and loads both jobs. The third prints every
-deny.
+- `_vigo_daemon` owns the daemon, its checkout, its settings, its state, its
+  token and its SSH key. Its home is 0700.
+- `_vigo_agent` owns the agent's OpenCode home and has group write on
+  `~/Projects`. Your home stays 0700 to it, with search only, so it can reach
+  Projects and the shared OpenCode install.
+- Neither can read your login Keychain or start a job as you. The daemon's token
+  is a 0600 file in its home, not a Keychain item.
+- `install.sh` fills both homes, copies the daemon's checkout, rewrites its
+  settings to files it owns, seeds the agent's OpenCode and gh credentials, and
+  loads both LaunchAgents. `selftest.sh` proves the boundary as each user.
 
-Two jobs, both in your launchd session so `vigo on` and `vigo off` need no root:
+Both jobs are LaunchAgents in your session, so `vigo on` and `vigo off` need no
+root. Each runs through one passwordless sudo rule for exactly its own script.
 
-- `dev.vigo.bot` is the daemon, as you.
-- `dev.vigo.agent` is the agent, as `_vigo_agent`, through one passwordless sudo
-  rule for exactly its own script.
+**Why not App Sandbox.** The agent must read and write `~/Projects`, and App
+Sandbox cannot reach an arbitrary directory without either a temporary-exception
+entitlement, which is a compatibility path rather than a supported one, or a
+user-consent bookmark that a headless service user cannot create. The maintained
+free boundary for this shape is the uid.
 
-What the sandbox grants:
+**What the uid does not cover.** The agent can read world-readable system files,
+and egress is not filtered. App Sandbox did not filter hosts either. A pf anchor
+against `user _vigo_agent` is the next step if you want egress control, and it
+is not in this change.
 
-- The daemon reads and writes the checkout and `~/.local/state/vigo`, reads
-  `~/.config/vigo`, and reads `/opt/homebrew`, `/usr/local` and Xcode. It has no
-  `~/.ssh` (the launcher uses an ssh-agent socket), no `~/Projects`, and no
-  Keychain.
-- The agent reads and writes `~/Projects` and its own home, and reads
-  `~/.opencode`, `/opt/homebrew`, `/usr/local` and Xcode. It has no `~/.ssh`, no
-  settings, and cannot read the daemon's app container.
-
-**Secrets.** The launcher reads `tokenCommand`, `passwordCommand` and
-`peerPasswordCommand` outside the sandbox and passes the values on descriptors
-for unlinked files. The daemon never reads a secret from a path and has no
-Keychain access. The agent's OpenCode password is in
-`/usr/local/etc/vigo/agent-password`, readable only by `_vigo_agent`.
-
-The launcher is `deploy/native/launch.c`, built and ad-hoc signed by `build.sh`
-with `daemon.entitlements.in` and `agent.entitlements.in`. The entitlements use
-`temporary-exception` paths because a headless daemon cannot run an open panel.
-That is a compatibility grant, not the App Store path. The sandbox itself is
-Apple's, shipped with macOS and covered by its security updates.
-
-**Moving from the container.** Boot the container jobs out, switch to the host
-settings, then run the three commands above:
+**Moving from the container.**
 
 ```sh
 launchctl bootout gui/$(id -u)/dev.vigo.container 2>/dev/null
@@ -554,14 +537,10 @@ mv ~/Library/LaunchAgents/dev.vigo.container.plist ~/Library/LaunchAgents/dev.vi
 mv ~/Library/LaunchAgents/dev.vigo.host-runner.plist ~/Library/LaunchAgents/dev.vigo.host-runner.plist.off
 mv ~/.config/vigo/vigo.json ~/.config/vigo/vigo.container.json
 cp ~/.config/vigo/vigo.host.json ~/.config/vigo/vigo.json
-sudo deploy/native/setup-agent-user.sh --apply
+sudo deploy/native/setup-users.sh --apply
 sudo deploy/native/install.sh
-deploy/native/selftest.sh
+sudo deploy/native/selftest.sh
 ```
-
-Once nothing uses `~/.ssh/vigo_container_ed25519`, delete it. It is a
-passphraseless key with write access on VIGO-VI, and it exists only for the
-Linux container.
 
 ### Controlling it
 

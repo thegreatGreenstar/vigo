@@ -1,34 +1,25 @@
 #!/bin/sh
-# Run one half of Vigo, under App Sandbox.
+# Run one half of Vigo as its own service user.
 #
-#   run.sh daemon   the daemon, as the owner
-#   run.sh agent    the agent, as _vigo_agent
+#   run.sh daemon   as _vigo_daemon
+#   run.sh agent    as _vigo_agent
 #
-# App Sandbox is Apple's maintained sandbox, applied from the signature of the
-# bundle's launcher.  The agent also runs as a dedicated uid, so `security`
-# cannot read the owner's login Keychain and a job it starts belongs to the
-# agent, not the owner.  Both primitives ship with macOS and get its security
-# updates.
+# The boundary is POSIX and launchd, both shipped with macOS and covered by its
+# security updates.  Each service owns its home with mode 0700.  The agent has
+# group write on ~/Projects and search on the owner's home, and nothing else.
+# Neither can read the owner's login Keychain or start a job as the owner.
 #
-# This script itself runs outside the sandbox: it reads the Keychain, starts
-# the ssh-agent and writes the SSH client config, then execs the signed
-# launcher, which applies the sandbox before the real program starts.
+# There is no sandbox API here, no entitlement and no container.  `setup-users.sh`
+# creates the two users, and `install.sh` fills their homes.
 set -eu
 
 role=${1:-daemon}
 apps=${VIGO_APPS:-/usr/local/libexec/vigo}
 python=${VIGO_PYTHON:-/opt/homebrew/bin/python3.14}
-state_root=${VIGO_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}}
-state=$state_root/vigo
 pause_flag=${VIGO_PAUSE_FLAG:-/Users/Shared/vigo/paused}
-tmpdir=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 
 say() { printf 'vigo: %s\n' "$*" >&2; }
 die() { say "$*"; exit 2; }
-
-[ -x "$apps/VigoDaemon.app/Contents/MacOS/launch" ] \
-    || die "$apps/VigoDaemon.app is missing; run deploy/native/install.sh"
-[ -x "$python" ] || die "$python is not executable"
 
 json_value() {
     "$python" - "$1" "$2" <<'PY'
@@ -44,11 +35,15 @@ except Exception:
 PY
 }
 
+[ -x "$python" ] || die "$python is not executable"
+
 case "$role" in
 daemon)
     home=${HOME:?}
-    checkout=${VIGO_CHECKOUT:-$home/.local/share/vigo/checkout}
-    config=${VIGO_CONFIG:-$home/.config/vigo/vigo.json}
+    checkout=$home/vigo
+    config=$home/.config/vigo/vigo.json
+    state_root=$home/.local/state
+    state=$state_root/vigo
     [ -d "$checkout" ] || die "$checkout is missing"
     [ -f "$config" ] || die "$config is missing"
 
@@ -59,75 +54,48 @@ daemon)
         ;;
     esac
 
-    ssh_dir=$state/native/ssh
-    sock=$state/native/ssh-agent.sock
-    mkdir -p "$ssh_dir"
-    chmod 700 "$state" "$state/native" "$ssh_dir" 2>/dev/null || true
-    cp "$apps/known_hosts" "$ssh_dir/known_hosts"
-    [ -f "$home/.ssh/id_ed25519_read.pub" ] \
-        || die "$home/.ssh/id_ed25519_read.pub is missing"
-    cp "$home/.ssh/id_ed25519_read.pub" "$ssh_dir/id_ed25519_read.pub"
-    cat > "$ssh_dir/config" <<EOF
+    mkdir -p "$home/.ssh"
+    chmod 700 "$home/.ssh"
+    cp "$apps/known_hosts" "$home/.ssh/known_hosts"
+    cat > "$home/.ssh/config" <<EOF
 Host github.com github-read github-write
     HostName github.com
     User git
-    IdentityFile $ssh_dir/id_ed25519_read.pub
-    IdentityAgent $sock
+    IdentityFile $home/.ssh/vigo_ed25519
     IdentitiesOnly yes
-    UserKnownHostsFile $ssh_dir/known_hosts
+    UserKnownHostsFile $home/.ssh/known_hosts
     StrictHostKeyChecking yes
     BatchMode yes
 EOF
 
-    rm -f "$sock"
-    /usr/bin/ssh-agent -D -a "$sock" >/dev/null 2>&1 &
-    agent_pid=$!
-    tries=0
-    while [ ! -S "$sock" ] && [ "$tries" -lt 50 ]; do
-        sleep 0.1
-        tries=$((tries + 1))
-    done
-    if ! SSH_AUTH_SOCK=$sock /usr/bin/ssh-add --apple-use-keychain -q \
-            "$home/.ssh/id_ed25519_read"; then
-        say "the read key did not load; /vigo upgrade will fail until it does"
-    fi
-
-    # Vigo is small.  Five percent of the machine is more than it ever uses.
     "$python" "$apps/cap.py" --pid $$ --percent 5 --paused-percent 5 \
         --state "$state/state.json" --interval 1.0 &
     cap_pid=$!
-    trap 'kill "$agent_pid" "$cap_pid" 2>/dev/null || true' EXIT INT TERM
+    trap 'kill "$cap_pid" 2>/dev/null || true' EXIT INT TERM
 
     export VIGO_SUPERVISOR=exit
-    export VIGO_CONFIG=$state/native/vigo.json
+    export VIGO_CONFIG=$config
     export XDG_STATE_HOME=$state_root
     export GIT_CONFIG_GLOBAL=/dev/null
     export GIT_CONFIG_SYSTEM=/dev/null
-    export GIT_SSH_COMMAND="/usr/bin/ssh -F $ssh_dir/config"
-    export SSH_AUTH_SOCK=$sock
+    export GIT_SSH_COMMAND="/usr/bin/ssh -F $home/.ssh/config"
     export PYTHONPATH=$checkout
     export PYTHONDONTWRITEBYTECODE=1
 
-    # The Keychain is read here, outside the sandbox, and the values cross on
-    # descriptors for unlinked files.  The daemon has no Keychain access and no
-    # path for a hardlink to find.
-    exec "$python" "$apps/secrets.py" \
-        --config "$config" --runtime "$state/native/vigo.json" -- \
-        "$apps/VigoDaemon.app/Contents/MacOS/launch" "$python" -m vigo
+    exec "$python" -m vigo
     ;;
 agent)
-    agent_etc=${VIGO_AGENT_ETC:-/usr/local/etc/vigo}
-    agent_json=$agent_etc/agent.json
-    [ -f "$agent_json" ] || die "$agent_json is missing; run deploy/native/install.sh"
-    bind=$(json_value "$agent_json" bind) || die "$agent_json has no 'bind'"
-    port=$(json_value "$agent_json" port) || port=4096
-    owner_home=$(json_value "$agent_json" ownerHome) || die "$agent_json has no 'ownerHome'"
-    password_file=$(json_value "$agent_json" passwordFile) || die "$agent_json has no 'passwordFile'"
+    home=${HOME:?}
+    config=$home/.config/vigo/agent.json
+    password_file=$home/.config/vigo/agent-password
+    [ -f "$config" ] || die "$config is missing"
+    bind=$(json_value "$config" bind) || die "$config has no 'bind'"
+    port=$(json_value "$config" port) || port=4096
+    owner_home=$(json_value "$config" ownerHome) || die "$config has no 'ownerHome'"
     [ -r "$password_file" ] || die "$password_file is not readable"
     password=$(cat "$password_file")
     [ -n "$password" ] || die "$password_file is empty"
 
-    export HOME=${HOME:-/Users/_vigo_agent}
     export OPENCODE_PASSWORD=$password
     export PYTHONDONTWRITEBYTECODE=1
 
@@ -136,8 +104,7 @@ agent)
     cap_pid=$!
     trap 'kill "$cap_pid" 2>/dev/null || true' EXIT INT TERM
 
-    exec "$apps/VigoAgent.app/Contents/MacOS/launch" \
-        "$owner_home/.opencode/bin/opencode" serve \
+    exec "$owner_home/.opencode/bin/opencode" serve \
         --hostname "$bind" --port "$port"
     ;;
 *)

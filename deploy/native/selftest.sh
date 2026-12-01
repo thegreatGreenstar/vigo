@@ -1,26 +1,28 @@
 #!/bin/sh
-# Prove App Sandbox still denies what it must.
+# Prove the service-user boundary.
 #
-#   deploy/native/selftest.sh
+#   sudo deploy/native/selftest.sh
 #
-# It runs no network command and starts nothing.  The agent's uid check is done
-# by install.sh, which is the only step that runs as root.
+# It runs as root only because it must become each service user.  Every check
+# is a read, a write or a Keychain lookup as that user, and the owner's account
+# is never touched.
 set -u
 
-apps=${VIGO_APPS:-/usr/local/libexec/vigo}
-home=${HOME:?}
-checkout=${VIGO_CHECKOUT:-$home/.local/share/vigo/checkout}
-state_root=${VIGO_STATE_HOME:-${XDG_STATE_HOME:-$home/.local/state}}
-state=$state_root/vigo
-config=$home/.config/vigo/vigo.json
-projects=${VIGO_PROJECTS:-$home/Projects}
-daemon=$apps/VigoDaemon.app/Contents/MacOS/launch
-agent=$apps/VigoAgent.app/Contents/MacOS/launch
+owner=${SUDO_USER:-$(stat -f '%Su' /dev/console)}
+owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
+daemon_user=_vigo_daemon
+agent_user=_vigo_agent
+daemon_home=/Users/$daemon_user
+agent_home=/Users/$agent_user
+projects=${VIGO_PROJECTS:-$owner_home/Projects}
 
 pass=0
 fail=0
 ok() { printf 'ok   %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
+
+as_daemon() { /usr/bin/sudo -n -u "$daemon_user" /bin/sh -c "$1"; }
+as_agent() { /usr/bin/sudo -n -u "$agent_user" /bin/sh -c "$1"; }
 
 allowed() {
     label=$1
@@ -34,31 +36,27 @@ denied() {
     if "$@" >/dev/null 2>&1; then bad "$label (allowed)"; else ok "$label"; fi
 }
 
-[ -x "$daemon" ] || { printf 'vigo: %s is missing; run install.sh\n' "$daemon" >&2; exit 2; }
-[ -x "$agent" ] || { printf 'vigo: %s is missing; run install.sh\n' "$agent" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { printf 'vigo: run this with sudo\n' >&2; exit 2; }
 
-echo "daemon"
-allowed "reads the checkout" "$daemon" /bin/cat "$checkout/README.md"
-allowed "reads the settings" "$daemon" /bin/cat "$config"
-allowed "writes its state" "$daemon" /bin/sh -c \
-    "echo x > \"$state/.selftest\" && rm -f \"$state/.selftest\""
-denied "cannot read ~/.ssh" "$daemon" /bin/cat "$home/.ssh/config"
-denied "cannot read ~/Documents" "$daemon" /bin/cat "$home/Documents"
-denied "cannot write the home" "$daemon" /bin/sh -c \
-    "echo x > \"$home/.vigo-selftest\""
+echo "daemon ($daemon_user)"
+allowed "reads its checkout" as_daemon "cat $daemon_home/vigo/README.md"
+allowed "reads its settings" as_daemon "cat $daemon_home/.config/vigo/vigo.json"
+allowed "writes its state" as_daemon \
+    "echo x > $daemon_home/.local/state/.selftest && rm -f $daemon_home/.local/state/.selftest"
+denied "cannot read the owner's ~/.ssh" as_daemon "cat $owner_home/.ssh/config"
+denied "cannot read the agent home" as_daemon "cat $agent_home/.config/vigo/agent-password"
+denied "cannot read the owner's Keychain" as_daemon \
+    "test \"\$(/usr/bin/security find-generic-password -s vigo-token -w 2>/dev/null | wc -c)\" -gt 0"
 
-echo "agent"
-mkdir -p "$home/Library/Containers/com.vigo.daemon/Data"
-printf 'secret\n' > "$home/Library/Containers/com.vigo.daemon/Data/secret"
-printf 'x\n' > "$projects/.vigo-selftest-read" 2>/dev/null || true
-allowed "reads a project" "$agent" /bin/cat "$projects/.vigo-selftest-read"
-rm -f "$projects/.vigo-selftest-read"
-allowed "writes a project" "$agent" /bin/sh -c \
-    "echo x > \"$projects/.vigo-selftest\" && rm -f \"$projects/.vigo-selftest\""
-denied "cannot read ~/.ssh" "$agent" /bin/cat "$home/.ssh/config"
-denied "cannot read the settings" "$agent" /bin/cat "$config"
-denied "cannot read the daemon container" "$agent" /bin/cat \
-    "$home/Library/Containers/com.vigo.daemon/Data/secret"
+echo "agent ($agent_user)"
+allowed "reads a project" as_agent "ls $projects >/dev/null"
+allowed "writes a project" as_agent \
+    "echo x > $projects/.vigo-selftest && rm -f $projects/.vigo-selftest"
+denied "cannot read the daemon token" as_agent "cat $daemon_home/.config/vigo/token"
+denied "cannot read the owner's ~/.ssh" as_agent "cat $owner_home/.ssh/config"
+denied "cannot write the owner's home" as_agent "echo x > $owner_home/.vigo-selftest"
+denied "cannot read the owner's Keychain" as_agent \
+    "test \"\$(/usr/bin/security find-generic-password -s vigo-token -w 2>/dev/null | wc -c)\" -gt 0"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

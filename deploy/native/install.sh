@@ -1,11 +1,11 @@
 #!/bin/sh
-# Install the App Sandbox launchers and both jobs.
+# Fill the two service homes and load both jobs.
 #
 #   sudo deploy/native/install.sh
 #
-# Run setup-agent-user.sh first if _vigo_agent does not exist.  This needs root
-# only for /usr/local, /Library and the agent's password file.  The daemon
-# stays the owner's process.
+# Run setup-users.sh --apply first.  This needs root to write /usr/local, to
+# own the service homes, and to read the owner's Keychain through the owner's
+# own account.  Neither service ever reads a secret as the owner.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,14 +13,14 @@ repo=$(cd "$here/../.." && pwd)
 owner=${SUDO_USER:-$(stat -f '%Su' /dev/console)}
 owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
 uid=$(id -u "$owner")
-apps=/usr/local/libexec/vigo
-etc=/usr/local/etc/vigo
+daemon_user=_vigo_daemon
 agent_user=_vigo_agent
+daemon_home=/Users/$daemon_user
 agent_home=/Users/$agent_user
+apps=/usr/local/libexec/vigo
 python=${VIGO_PYTHON:-/opt/homebrew/bin/python3.14}
-config=$owner_home/.config/vigo/vigo.json
-checkout=${VIGO_CHECKOUT:-$owner_home/.local/share/vigo/checkout}
-build=${VIGO_BUILD:-/private/tmp/vigo-native-build}
+source_config=$owner_home/.config/vigo/vigo.json
+owner_checkout=${VIGO_CHECKOUT:-$owner_home/.local/share/vigo/checkout}
 dry=0
 [ "${1:-}" = "--check" ] && dry=1
 
@@ -28,34 +28,102 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'vigo: %s\n' "$*" >&2; exit 2; }
 
 [ "$(id -u)" = 0 ] || die "run this with sudo"
-id "$agent_user" >/dev/null 2>&1 || die "run setup-agent-user.sh --apply first"
-[ -d "$checkout" ] || die "$checkout is missing"
-[ -f "$config" ] || die "$config is missing"
+for user in "$daemon_user" "$agent_user"; do
+    id "$user" >/dev/null 2>&1 || die "run setup-users.sh --apply first ($user is missing)"
+done
+[ -d "$owner_checkout" ] || die "$owner_checkout is missing"
+[ -f "$source_config" ] || die "$source_config is missing"
 [ -x "$python" ] || die "$python is missing"
 
-say "owner:    $owner"
-say "checkout: $checkout"
-say "apps:     $apps"
+say "owner:  $owner"
+say "daemon: $daemon_user ($daemon_home)"
+say "agent:  $agent_user ($agent_home)"
 if [ "$dry" -eq 1 ]; then
     say "dry run; nothing written"
     exit 0
 fi
 
-HOME=$owner_home VIGO_AGENT_HOME=$agent_home "$here/build.sh" "$build"
-
-install -d -m 755 "$apps" "$etc"
-rm -rf "$apps/VigoDaemon.app" "$apps/VigoAgent.app"
-cp -R "$build/VigoDaemon.app" "$build/VigoAgent.app" "$apps/"
+install -d -m 755 "$apps"
 install -m 755 "$here/run.sh" "$apps/run.sh"
 install -m 755 "$here/secrets.py" "$apps/secrets.py"
+install -m 755 "$here/selftest.sh" "$apps/selftest.sh"
 install -m 644 "$here/known_hosts" "$apps/known_hosts"
 install -m 644 "$repo/vigo/cap.py" "$apps/cap.py"
-say "installed the launchers in $apps"
+say "installed the wrappers in $apps"
 
-# The agent's own settings: where to bind, which password, and where the
-# owner's OpenCode lives.  Only _vigo_agent can read them.
-install -d -m 750 -o "$agent_user" -g staff "$etc"
-bind=$(/usr/bin/sudo -u "$owner" "$python" - "$config" <<'PY'
+# --- the daemon -------------------------------------------------------------
+install -d -m 700 -o "$daemon_user" -g staff "$daemon_home/vigo"
+cp -R "$owner_checkout/." "$daemon_home/vigo/"
+chown -R "$daemon_user":staff "$daemon_home/vigo"
+install -d -m 700 -o "$daemon_user" -g staff \
+    "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/.ssh"
+
+install -m 600 -o "$daemon_user" -g staff \
+    "$owner_home/.ssh/vigo_container_ed25519" "$daemon_home/.ssh/vigo_ed25519" 2>/dev/null \
+    || say "note: no vigo_container_ed25519 to copy; /vigo upgrade will need a key"
+
+tmp=$owner_home/.local/state/vigo/.native.$$
+rm -rf "$tmp"
+install -d -m 700 -o "$owner" -g staff "$tmp"
+for secret in token password peerPassword; do
+    out=$tmp/$secret
+    /usr/bin/sudo -u "$owner" env PYTHONPATH="$repo" \
+        "$python" "$here/secrets.py" --config "$source_config" \
+        --write "$secret" --out "$out" >/dev/null 2>&1 || continue
+    install -m 600 -o "$daemon_user" -g staff "$out" \
+        "$daemon_home/.config/vigo/$(echo "$secret" | sed 's/peerPassword/peer-password/')"
+done
+[ -f "$daemon_home/.config/vigo/token" ] || die "the settings name no token"
+[ -f "$daemon_home/.config/vigo/password" ] || die "the settings name no password"
+say "daemon secrets written, 0600, owned by $daemon_user"
+
+/usr/bin/sudo -u "$owner" "$python" - "$source_config" \
+    "$daemon_home/.config/vigo/vigo.json" "$daemon_home/.config/vigo" <<'PY'
+import json, sys
+source, target, secrets = sys.argv[1:4]
+with open(source, encoding="utf-8") as handle:
+    data = json.load(handle)
+for key in ("token", "tokenFile", "tokenCommand"):
+    data.pop(key, None)
+for key in ("password", "passwordFile", "passwordCommand"):
+    data.pop(key, None)
+for key in ("peerPassword", "peerPasswordFile", "peerPasswordCommand"):
+    data.pop(key, None)
+data["tokenFile"] = f"{secrets}/token"
+data["passwordFile"] = f"{secrets}/password"
+if __import__("os").path.exists(f"{secrets}/peer-password"):
+    data["peerPasswordFile"] = f"{secrets}/peer-password"
+for index, device in enumerate(data.get("devices", [])):
+    if any(k in device for k in ("passwordCommand", "passwordFile")):
+        raise SystemExit(
+            f"vigo: devices[{index}] uses a password command or file; "
+            "a native install needs a plain password for each peer"
+        )
+with open(target, "w", encoding="utf-8") as handle:
+    json.dump(data, handle, indent=2)
+PY
+install -m 600 -o "$daemon_user" -g staff "$tmp/vigo.json" \
+    "$daemon_home/.config/vigo/vigo.json"
+rm -rf "$tmp"
+say "daemon settings rewritten to files it owns"
+
+# --- the agent --------------------------------------------------------------
+install -d -m 700 -o "$agent_user" -g staff \
+    "$agent_home/.config/vigo" "$agent_home/.config/opencode" \
+    "$agent_home/.config/gh" "$agent_home/.local/share/opencode" \
+    "$agent_home/.local/state" "$agent_home/.cache"
+
+tmp=$owner_home/.local/state/vigo/.native-agent.$$
+rm -rf "$tmp"
+install -d -m 700 -o "$owner" -g staff "$tmp"
+/usr/bin/sudo -u "$owner" env PYTHONPATH="$repo" \
+    "$python" "$here/secrets.py" --config "$source_config" \
+    --write password --out "$tmp/password" >/dev/null
+install -m 600 -o "$agent_user" -g staff "$tmp/password" \
+    "$agent_home/.config/vigo/agent-password"
+rm -rf "$tmp"
+
+bind=$(/usr/bin/sudo -u "$owner" "$python" - "$source_config" <<'PY'
 import json, sys
 from urllib.parse import urlsplit
 with open(sys.argv[1], encoding="utf-8") as handle:
@@ -69,41 +137,31 @@ else:
     print("127.0.0.1")
 PY
 )
-# Written by the owner, never printed, then moved into the agent's file.
-password_tmp=$owner_home/.local/state/vigo/.agent-password.$$
-rm -f "$password_tmp"
-/usr/bin/sudo -u "$owner" env PYTHONPATH="$repo" \
-    "$python" "$here/secrets.py" --config "$config" \
-    --write password --out "$password_tmp" >/dev/null
-[ -s "$password_tmp" ] || die "the settings name no password for the agent"
-install -m 600 -o "$agent_user" -g staff "$password_tmp" "$etc/agent-password"
-rm -f "$password_tmp"
-cat > "$etc/agent.json" <<EOF
-{"bind": "$bind", "port": 4096, "ownerHome": "$owner_home",
- "passwordFile": "$etc/agent-password"}
+cat > "$agent_home/.config/vigo/agent.json" <<EOF
+{"bind": "$bind", "port": 4096, "ownerHome": "$owner_home"}
 EOF
-chown "$agent_user":staff "$etc/agent.json"
-chmod 600 "$etc/agent.json"
-say "agent settings: $etc/agent.json (bind $bind)"
+chown "$agent_user":staff "$agent_home/.config/vigo/agent.json"
+chmod 600 "$agent_home/.config/vigo/agent.json"
 
-# The agent's OpenCode runs inside its app container, so seed the settings and
-# the model credential there, owned by the agent.
-container=$agent_home/Library/Containers/com.vigo.agent/Data
-/usr/bin/sudo -u "$agent_user" mkdir -p \
-    "$container/.config/opencode" "$container/.local/share/opencode" \
-    "$container/.local/state" "$container/.cache"
 if [ -f "$owner_home/.config/opencode/opencode.json" ]; then
     install -m 644 -o "$agent_user" -g staff \
         "$owner_home/.config/opencode/opencode.json" \
-        "$container/.config/opencode/opencode.json"
+        "$agent_home/.config/opencode/opencode.json"
 fi
 if [ -f "$owner_home/.local/share/opencode/auth.json" ]; then
     install -m 600 -o "$agent_user" -g staff \
         "$owner_home/.local/share/opencode/auth.json" \
-        "$container/.local/share/opencode/auth.json"
+        "$agent_home/.local/share/opencode/auth.json"
+    say "agent model credential seeded; a separate key is better"
 fi
-say "seeded the agent container"
+if [ -f "$owner_home/.config/gh/hosts.yml" ]; then
+    install -m 600 -o "$agent_user" -g staff \
+        "$owner_home/.config/gh/hosts.yml" "$agent_home/.config/gh/hosts.yml"
+    say "agent gh credential seeded from the owner; a separate token is better"
+fi
+say "agent home filled (bind $bind)"
 
+# --- the jobs ---------------------------------------------------------------
 for name in bot agent; do
     sed -e "s|__OWNER_HOME__|$owner_home|g" \
         "$here/dev.vigo.$name.plist.in" \
@@ -111,13 +169,12 @@ for name in bot agent; do
     chown "$owner":staff "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist"
     chmod 644 "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist"
 done
-say "wrote both plists"
 
 for name in bot agent; do
     launchctl bootout "gui/$uid/dev.vigo.$name" 2>/dev/null || true
     launchctl asuser "$uid" launchctl bootstrap "gui/$uid" \
         "$owner_home/Library/LaunchAgents/dev.vigo.$name.plist" \
-        || say "note: bootstrap dev.vigo.$name as $owner when it is convenient"
+        || say "note: bootstrap dev.vigo.$name as $owner when convenient"
 done
 say "loaded both jobs"
-say "check them with: sudo -u $owner vigo status"
+say "prove the boundary with: sudo $apps/selftest.sh"

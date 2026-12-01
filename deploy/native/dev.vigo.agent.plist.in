@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The agent, as _vigo_agent, under App Sandbox.
+  The agent, as _vigo_agent.
 
-  The job belongs to the owner's launchd session, so `vigo on` and `vigo off`
-  work without root.  sudo is passwordless for exactly this one command, from
-  /etc/sudoers.d/vigo-agent, and the process it starts is the agent's uid.
+  The owner's launchd session starts it, so the control command needs no root.
+  sudo is passwordless for exactly this one script, from /etc/sudoers.d/vigo.
+  The agent's home is 0700 to it.  It can search the owner's home and write
+  ~/Projects through a group, and nothing else in the owner's files.
 -->
 <plist version="1.0">
 <dict>
@@ -30,6 +31,13 @@
     <string>Background</string>
     <key>Nice</key>
     <integer>10</integer>
+    <key>HardResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>8192</integer>
+        <key>NumberOfProcesses</key>
+        <integer>3072</integer>
+    </dict>
     <key>StandardErrorPath</key>
     <string>__OWNER_HOME__/.local/state/vigo/agent.err</string>
     <key>StandardOutPath</key>
