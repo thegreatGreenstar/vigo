@@ -176,10 +176,13 @@ install -d -m 700 -o "$agent_user" -g staff \
     "$agent_home/.config/gh" "$agent_home/.local/share" \
     "$agent_home/.local/share/opencode" "$agent_home/.local/state" \
     "$agent_home/.cache" "$agent_home/tmp"
+install -d -m 700 -o "$agent_user" -g staff \
+    "$agent_home/Library/Application Support"
 ln -sfn /Users/Shared/vigo/switch "$agent_home/.switch"
-ln -sfn /Users/Shared/vigo/scarletnx "$agent_home/.local/share/scarletnx"
+ln -sfn /Users/Shared/vigo/scarletnx \
+    "$agent_home/Library/Application Support/scarletnx"
 chown -h "$agent_user":staff "$agent_home/.switch" \
-    "$agent_home/.local/share/scarletnx"
+    "$agent_home/Library/Application Support/scarletnx"
 
 tmp=$owner_home/.local/state/vigo/.native-agent.$$
 rm -rf "$tmp"

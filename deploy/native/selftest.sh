@@ -116,7 +116,7 @@ allowed "reads the shared keys" as_agent \
     "cat $agent_home/.switch/.vigo-selftest"
 denied "cannot write the shared keys" as_agent "echo x > $switch_canary"
 allowed "reads the shared data" as_agent \
-    "cat $agent_home/.local/share/scarletnx/.vigo-selftest"
+    "cat '$agent_home/Library/Application Support/scarletnx/.vigo-selftest'"
 denied "cannot write the shared data" as_agent "echo x > $data_canary"
 denied "cannot read the daemon canary" as_agent "cat $daemon_canary"
 denied "cannot read the owner canary" as_agent "cat $owner_canary"

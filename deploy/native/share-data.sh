@@ -12,7 +12,11 @@ owner=${SUDO_USER:-$(stat -f '%Su' /dev/console)}
 owner_home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | awk '{print $2}')
 shared=/Users/Shared/vigo
 switch_src=$owner_home/.switch
-data_src=$owner_home/.local/share/scarletnx
+if [ -d "$owner_home/Library/Application Support/scarletnx" ]; then
+    data_src=$owner_home/Library/Application Support/scarletnx
+else
+    data_src=$owner_home/.local/share/scarletnx
+fi
 switch_dst=$shared/switch
 data_dst=$shared/scarletnx
 group=vigoagent

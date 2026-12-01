@@ -518,7 +518,8 @@ roots.
 - `_vigo_agent` is a role account (UID 496) and owns the agent's OpenCode home.
   It has group write on `/Users/Shared/vigo/projects` and the cache root. It has
   no search on your home. It reads the shared key and data copies through
-  `~/.switch` and `~/.local/share/scarletnx`, and cannot write them.
+  `~/.switch` and `~/Library/Application Support/scarletnx`, and cannot write
+  them.
 - Neither can read your login Keychain or start a job as you. The daemon's token
   is a 0600 file in its home, not a Keychain item.
 - `install.sh` fills both homes, copies the daemon's checkout, rewrites its
@@ -575,7 +576,7 @@ the old container key instead. The agent's gh token is read from
 trial.
 
 `share-data.sh` copies `prod.keys` and `title.keys` from `~/.switch` and mirrors
-`~/.local/share/scarletnx` into `/Users/Shared/vigo/switch` and
+`~/Library/Application Support/scarletnx` into `/Users/Shared/vigo/switch` and
 `/Users/Shared/vigo/scarletnx`. The copies are 0640 or 2750, owned by you with
 group `vigoagent`, and read-only to the agent. The agent can read them, so a
 prompt injection or a malicious dependency can exfiltrate them over 443. Keep
