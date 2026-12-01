@@ -66,7 +66,14 @@ install -d -m 700 -o "$daemon_user" -g staff \
     "$daemon_home/.config/vigo" "$daemon_home/.local/state" "$daemon_home/tmp"
 
 # The daemon does not update itself, so it has no key and no writable code.
-install -d -m 755 -o root -g wheel /usr/local/etc/vigo
+install -d -m 755 -o root -g wheel /usr/local/etc/vigo "$etc/empty-hooks"
+if [ -f "$owner_home/.config/git/allowed_signers" ]; then
+    install -m 600 -o root -g wheel \
+        "$owner_home/.config/git/allowed_signers" "$etc/allowed_signers"
+    say "updater allowed signers: copied from the owner"
+else
+    say "note: no ~/.config/git/allowed_signers; the updater will refuse until it exists"
+fi
 if [ ! -f /usr/local/etc/vigo/update_key ]; then
     /usr/bin/ssh-keygen -q -t ed25519 -N "" -C "vigo-updater@$(hostname)" \
         -f /usr/local/etc/vigo/update_key
