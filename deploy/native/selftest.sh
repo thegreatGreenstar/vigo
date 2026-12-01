@@ -14,7 +14,12 @@ daemon_user=_vigo_daemon
 agent_user=_vigo_agent
 daemon_home=/Users/$daemon_user
 agent_home=/Users/$agent_user
-projects=${VIGO_PROJECTS:-$owner_home/Projects}
+shared=/Users/Shared/vigo
+projects=${VIGO_PROJECTS:-$shared/projects}
+cache=${VIGO_CACHE:-$shared/cache}
+switch=${VIGO_SWITCH:-$shared/switch}
+scarletnx=${VIGO_SCARLETNX:-$shared/scarletnx}
+group=vigoagent
 python=${VIGO_PYTHON:-/opt/homebrew/bin/python3.14}
 
 pass=0
@@ -43,13 +48,18 @@ denied() {
 daemon_canary=$daemon_home/.vigo-selftest
 agent_canary=$agent_home/.vigo-selftest
 owner_canary=$owner_home/.vigo-selftest
+owner_world=$owner_home/.vigo-selftest-world
 project_canary=$projects/.vigo-selftest
+cache_canary=$cache/.vigo-selftest
+switch_canary=$switch/.vigo-selftest
+data_canary=$scarletnx/.vigo-selftest
 hook_canary=
 blocked_listener=
 owner_listener=
 
 cleanup() {
-    rm -f "$daemon_canary" "$agent_canary" "$owner_canary" "$project_canary"
+    rm -f "$daemon_canary" "$agent_canary" "$owner_canary" "$owner_world"
+    rm -f "$project_canary" "$cache_canary" "$switch_canary" "$data_canary"
     [ -n "$hook_canary" ] && rm -f "$hook_canary"
     [ -n "$blocked_listener" ] && kill "$blocked_listener" 2>/dev/null || true
     [ -n "$owner_listener" ] && kill "$owner_listener" 2>/dev/null || true
@@ -65,9 +75,21 @@ chmod 600 "$agent_canary"
 printf 'owner\n' > "$owner_canary"
 chown "$owner":staff "$owner_canary"
 chmod 600 "$owner_canary"
+printf 'world\n' > "$owner_world"
+chown "$owner":staff "$owner_world"
+chmod 644 "$owner_world"
 printf 'project\n' > "$project_canary"
-chown "$owner":staff "$project_canary"
-chmod 644 "$project_canary"
+chown "$owner":"$group" "$project_canary"
+chmod 664 "$project_canary"
+printf 'cache\n' > "$cache_canary"
+chown "$owner":"$group" "$cache_canary"
+chmod 664 "$cache_canary"
+printf 'keys\n' > "$switch_canary"
+chown "$owner":"$group" "$switch_canary"
+chmod 640 "$switch_canary"
+printf 'data\n' > "$data_canary"
+chown "$owner":"$group" "$data_canary"
+chmod 640 "$data_canary"
 
 echo "daemon ($daemon_user)"
 allowed "reads its checkout" as_daemon "cat $daemon_home/vigo/README.md"
@@ -88,12 +110,28 @@ echo "agent ($agent_user)"
 allowed "reads a project" as_agent "cat $project_canary"
 allowed "writes a project" as_agent \
     "echo x > $project_canary && rm -f $project_canary"
+allowed "reads and writes the cache" as_agent \
+    "cat $cache_canary && echo x >> $cache_canary"
+allowed "reads the shared keys" as_agent \
+    "cat $agent_home/.switch/.vigo-selftest"
+denied "cannot write the shared keys" as_agent "echo x > $switch_canary"
+allowed "reads the shared data" as_agent \
+    "cat $agent_home/.local/share/scarletnx/.vigo-selftest"
+denied "cannot write the shared data" as_agent "echo x > $data_canary"
 denied "cannot read the daemon canary" as_agent "cat $daemon_canary"
 denied "cannot read the owner canary" as_agent "cat $owner_canary"
+denied "cannot read a world-readable owner file" as_agent "cat $owner_world"
+denied "cannot list the owner home" as_agent "ls $owner_home"
 denied "cannot read the owner's ~/.ssh" as_agent "cat $owner_home/.ssh/config"
 denied "cannot write the owner's home" as_agent "echo x > $owner_home/.vigo-selftest"
 denied "cannot read the owner's Keychain" as_agent \
     "test \"\$(/usr/bin/security find-generic-password -s vigo-token -w 2>/dev/null | wc -c)\" -gt 0"
+
+if [ "$(readlink "$owner_home/Projects" 2>/dev/null || true)" = "$projects" ]; then
+    ok "~/Projects points at the shared root"
+else
+    bad "~/Projects does not point at the shared root"
+fi
 
 git_dir=$(find "$projects" -type d -name .git -prune 2>/dev/null | head -1)
 if [ -n "$git_dir" ]; then
